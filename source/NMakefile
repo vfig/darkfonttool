@@ -75,10 +75,11 @@ wfon.obj: wfon.c wfon-dlg.h
 	$(CC) $(CFLAGS) -c wfon.c
 
 wfon.exe: wfon.obj
-	$(CC) $(LDFLAGS) -I. advapi32.lib comdlg32.lib gdi32.lib user32.lib -Fe$@ wfon.obj
+	$(CC) /Zi $(LDFLAGS) -I. advapi32.lib comdlg32.lib gdi32.lib user32.lib -Fe$@ wfon.obj /link /INCREMENTAL:NO
 
 clean-wfon:
 	$(RM) wfon.exe
 	$(RM) wfon.obj
+	$(RM) wfon.pdb
 	$(RM) wfon.res
 	$(RM) wfon-dlg.h
