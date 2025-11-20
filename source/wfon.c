@@ -485,6 +485,16 @@ HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
 	//       returning. So, we set it to what we need to render with.
 	lf.lfQuality = gAntialiased? ANTIALIASED_QUALITY : NONANTIALIASED_QUALITY;
 
+	// BUG: I have introduced a bug where the output text size is now much larger
+	//      than the old version (e.g. 62 pixels high for 36pt instead of 38?)
+	//      not sure which is *correct*, but i ought to remain compatible.
+	//      per the LOGFONT docs, the following might correct for this:
+	//
+	// 			lf.lfHeight = -MulDiv(PointSize, GetDeviceCaps(hDC, LOGPIXELSY), 72);
+	//
+	//      Also, Telliamed was doing something like that in fontproc, so maybe
+	//      I have also busted the preview size?
+
 	*tc = cf.rgbColors;
 	*bc = gBackgroundColor;
 	if (gReadFromFile)
@@ -523,6 +533,9 @@ void writebmp(HWND parent, HBITMAP sourceBitmap, BITMAPINFOHEADER *sourceBitmapH
 	unsigned char *writeBits;
 	LPTSTR errorMessage = TEXT("Unknown error");
 
+	// BUG: If you cancel the file selection dialog, I now show an error, which
+	//      didnt happen before. So I ought not.
+
 	if (!sourceBitmap || !sourceBitmapHeader || !sourceBits
 	|| sourceBitmapHeader->biBitCount!=32) {
 		errorMessage = TEXT("Bad source bitmap");
@@ -553,6 +566,10 @@ void writebmp(HWND parent, HBITMAP sourceBitmap, BITMAPINFOHEADER *sourceBitmapH
 		errorMessage = TEXT("No memory");
 		goto error;
 	}
+
+	// TODO: Since we dont actually need a 32 bit DIB to render into for
+	//       ClearType to not be involved, I should change gBitmap to be
+	//       always 24 bit, then this shit is not needed:
 
 	// Copy source bits, stripping out alpha.
 	dwSourceBits = (DWORD *)sourceBits;
