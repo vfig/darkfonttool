@@ -704,10 +704,10 @@ int dofont(HWND parent)
 				boxrc.right += pad;
 			}
 		}
-		FrameRect(dc, &boxrc, br);
 		rc.left += 1;
 		rc.top += 1;
 		DrawTextW(dc, p, 1, &rc, DT_NOCLIP | DT_SINGLELINE | DT_NOPREFIX);
+		FrameRect(dc, &boxrc, br);
 		x = rc.right + 4;
 		p++;
 
