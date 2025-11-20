@@ -24,7 +24,7 @@
 
 CC = cl -nologo
 # -Wno-strict-aliasing equivalent?
-CFLAGS = /W3 -O2 -I/usr/local/include -D_CRT_SECURE_NO_WARNINGS
+CFLAGS = /W3 /Zi -O2 -I/usr/local/include -D_CRT_SECURE_NO_WARNINGS
 LDFLAGS = /MT
 LIBS = /usr/local/lib/libungif.a /usr/local/lib/libpng.a /usr/local/lib/libz.a
 RC = rc
