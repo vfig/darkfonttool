@@ -29,6 +29,7 @@ LDFLAGS = /MT
 LIBS = /usr/local/lib/libungif.a /usr/local/lib/libpng.a /usr/local/lib/libz.a
 RC = rc
 RCFLAGS = /r
+RM = del /Q
 
 .c.obj:
 	$(CC) $(CFLAGS) -c -Fo$@ $<
@@ -39,6 +40,8 @@ RCFLAGS = /r
 # TODO: restore thieffon build
 #all: thieffon.exe wfon.exe
 all: wfon.exe
+
+clean: clean-mkresinc clean-wfon clean-thieffon
 
 thieffon.exe: thieffon.obj file.obj bmp.obj pcx.obj gif.obj png.obj pal.obj
 	$(CC) $(LDFLAGS) -Fe$@ $** $(LIBS)
@@ -51,8 +54,16 @@ gif.obj: gif.c defs.h
 png.obj: png.c defs.h
 pal.obj: pal.c defs.h
 
+clean-thieffon:
+	$(RM) thieffon.exe
+	$(RM) thieffon.obj
+
 mkresinc.exe: mkresinc.obj
 	$(CC) $(LDFLAGS) -Fe$@ mkresinc.obj
+
+clean-mkresinc:
+	$(RM) mkresinc.exe
+	$(RM) mkresinc.obj
 
 wfon.res: wfon.rc
 	$(RC) $(RCFLAGS) /fo$@ wfon.rc 
@@ -65,3 +76,9 @@ wfon.obj: wfon.c wfon-dlg.h
 
 wfon.exe: wfon.obj
 	$(CC) $(LDFLAGS) -I. advapi32.lib comdlg32.lib gdi32.lib user32.lib -Fe$@ wfon.obj
+
+clean-wfon:
+	$(RM) wfon.exe
+	$(RM) wfon.obj
+	$(RM) wfon.res
+	$(RM) wfon-dlg.h
