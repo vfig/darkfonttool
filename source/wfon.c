@@ -95,6 +95,8 @@ typedef struct tagCHOOSEFONT_EX
 TCHAR _msg[1024];
 
 HDC ghDC = NULL;
+TCHAR gFaceName[LF_FACESIZE];
+int gPointSize;
 int gWidth, gHeight;
 
 LONG WINAPI MainWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -176,17 +178,14 @@ int readchars(LPCTSTR f, LPWSTR d)
 	return 256 - count;
 }
 
-HANDLE selectbmp(HWND w, HDC d)
+HANDLE selectbmp(HWND w, TCHAR *fontName, int fontSize)
 {
 	HANDLE h;
 	TCHAR f[1024];
 	OPENFILENAME of;
 	DWORD err;
 
-	if (!GetTextFace(d, 1024, f))
-	{
-		lstrcpy(f,TEXT("fon.bmp"));
-	}
+	wsprintf(f, TEXT("%s %d.bmp"), fontName, fontSize);
 	ZeroMemory(&of, sizeof(OPENFILENAME));
 	of.lStructSize = sizeof(OPENFILENAME);
 	of.hwndOwner = w;
@@ -468,6 +467,11 @@ HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
 		}
 		return NULL;
 	}
+	lstrcpy(gFaceName, lf.lfFaceName);
+	// WTF? Docs say iPointSize is "in units of 1/10 of a point", but for me
+	//      it is coming back as 1/7.5ths of a point.
+	gPointSize = (int)(cf.iPointSize/7.5f);
+
 	*tc = cf.rgbForeground;
 	*bc = cf.rgbBackground;
 	if (cf.Flags & CFEX_READCHARSFROMFILE)
@@ -538,7 +542,7 @@ void writebmp(HWND parent, HDC dc)
 		bmf.bfReserved1 = bmf.bfReserved2 = 0;
 		bmf.bfOffBits = sizeof(BITMAPINFOHEADER) + sizeof(BITMAPFILEHEADER);
 		bmf.bfSize = bmi->biSizeImage + bmf.bfOffBits;
-		fh = selectbmp(parent, dc);
+		fh = selectbmp(parent, gFaceName, gPointSize);
 		if (fh != INVALID_HANDLE_VALUE)
 		{
 			WriteFile(fh, &bmf, sizeof(BITMAPFILEHEADER), &n, NULL);
