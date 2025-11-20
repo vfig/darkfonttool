@@ -71,33 +71,17 @@ static const COLORREF	_ctable[] = {
 #define FCTL_AA	ctlLast+5
 #define FCTL_FILE ctlLast+6
 
-typedef struct tagCHOOSEFONT_EX
-{
-	DWORD	lStructSize;
-	HWND	hwndOwner;
-	HDC 	hDC;
-	LPLOGFONT	lpLogFont;
-	INT 	iPointSize;
-	DWORD	Flags;
-	COLORREF	rgbForeground;
-	COLORREF	rgbBackground; // TODO: WTF? this is LPARAM lCustData, but why define a new struct instead of just casting?
-	LPCFHOOKPROC	lpfnHook;
-	LPCTSTR	lpTemplateName;
-	HINSTANCE	hInstance;
-	LPTSTR	lpszStyle;
-	WORD	nFontType;
-	WORD	___MISSING_ALIGNMENT__;
-	INT 	nSizeMin;
-	INT		nSizeMax;
-} CHOOSEFONT_EX,*LPCHOOSEFONT_EX;
-#define CFEX_READCHARSFROMFILE	0x10000000L
-
 TCHAR _msg[1024];
 
 #define PPM_72DPI 2835
 
 TCHAR gFaceName[LF_FACESIZE];
 int gPointSize;
+BOOL gAntialiased;
+COLORREF gForegroundColor;
+COLORREF gBackgroundColor;
+BOOL gReadFromFile;
+
 HBITMAP gBitmap;
 BITMAPINFO gBitmapInfo;
 void *gBitmapBits;
@@ -105,8 +89,39 @@ int gWidth, gHeight;
 
 LONG WINAPI MainWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
+static void _LogV(const TCHAR *format, va_list args)
+{
+	TCHAR buffer[4096];
+	DWORD count = FormatMessage(
+		FORMAT_MESSAGE_FROM_STRING, format, 0, 0,
+		buffer, sizeof(buffer), &args);
+	if (count>=0) {
+		OutputDebugString(buffer);
+	}
+}
+
+void Log(const TCHAR *format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	_LogV(format, args);
+	va_end(args);
+}
+
+__declspec(noreturn) void FatalError(const TCHAR *format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	_LogV(format, args);
+	va_end(args);
+	DebugBreak();
+	ExitProcess(1);
+}
+
+
+
 #define SWAPCHAR(x)	((WCHAR) ( (((WCHAR)(x)&(WCHAR)0x00FFU) << 8) | \
-				    (((WCHAR)(x)&(WCHAR)0xFF00U) >> 8) ))
+					(((WCHAR)(x)&(WCHAR)0xFF00U) >> 8) ))
 
 int readchars(LPCTSTR f, LPWSTR d)
 {
@@ -313,9 +328,8 @@ int selectcolor(HWND parent, COLORREF *color)
 
 UINT WINAPI fontproc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
-	static LPCHOOSEFONT_EX cf = NULL;
+	static LPCHOOSEFONT cf = NULL;
 	static COLORREF tc = 0, bc = 0;
-	static LONG ok = 0;
 	COLORREF c;
 	HDC dc;
 	RECT rc;
@@ -327,46 +341,25 @@ UINT WINAPI fontproc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 	switch (msg)
 	{
 	case WM_INITDIALOG:
-		cf = (LPCHOOSEFONT_EX)lp;
+		cf = (LPCHOOSEFONT)lp;
 		CheckDlgButton(dlg, FCTL_AA, 
 				(cf->lpLogFont->lfQuality == NONANTIALIASED_QUALITY) ? BST_UNCHECKED : BST_CHECKED);
-		tc = cf->rgbForeground;
-		bc = cf->rgbBackground;
+		tc = cf->rgbColors;
+		bc = gBackgroundColor;
+		// Set the (hidden) color dropdown to our foreground color.
 		SendDlgItemMessage(dlg, cmb4, CB_SETITEMDATA,
 				SendDlgItemMessage(dlg, cmb4, CB_GETCURSEL, 0,0), tc);
+		// Default to 24 point.
 		//SetDlgItemInt(dlg, cmb3, 24, FALSE);
 		SendDlgItemMessage(dlg, cmb3, CB_SELECTSTRING, -1, (LPARAM)(TEXT("24")));
-		ok = 0;
 		return TRUE;
-	case WM_DESTROY:
-		/* This fucking sucks. */
-		if (ok)
-		{
-			if (ok < 0)
-			{
-				cf->lpLogFont->lfQuality = NONANTIALIASED_QUALITY;
-				cf->lpLogFont->lfHeight = -ok;
-			}
-			else
-			{
-				cf->lpLogFont->lfHeight = ok;
-			}
-			dc = GetDC(dlg);
-			cf->iPointSize = MulDiv(cf->lpLogFont->lfHeight, 720, GetDeviceCaps(dc, LOGPIXELSY));
-			ReleaseDC(dlg,dc);
-		}
-		break;
 	case WM_COMMAND:
 		switch (wp)
 		{
 		case IDOK:
-			cf->rgbForeground = tc;
-			cf->rgbBackground = bc;
-			ok = GetDlgItemInt(dlg, cmb3, NULL, FALSE);
-			if (IsDlgButtonChecked(dlg,FCTL_AA) == BST_UNCHECKED)
-				ok = -ok;
-			if (IsDlgButtonChecked(dlg,FCTL_FILE) == BST_CHECKED)
-				cf->Flags |= CFEX_READCHARSFROMFILE;
+			gAntialiased = (IsDlgButtonChecked(dlg,FCTL_AA) == BST_CHECKED);
+			gBackgroundColor = bc;
+			gReadFromFile = (IsDlgButtonChecked(dlg,FCTL_FILE) == BST_CHECKED);
 			return FALSE;
 		case FCTL_FG:
 			c = tc;
@@ -374,6 +367,7 @@ UINT WINAPI fontproc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 			{
 				tc = c;
 				InvalidateRect(GetDlgItem(dlg, FCTL_FG), NULL, TRUE);
+				// Set the (hidden) color dropdown to our foreground color.
 				SendDlgItemMessage(dlg, cmb4, CB_SETITEMDATA,
 						SendDlgItemMessage(dlg, cmb4, CB_GETCURSEL, 0,0), c);
 				GetWindowRect(GetDlgItem(dlg, stc5), &rc);
@@ -443,22 +437,31 @@ HANDLE fonttemplate()
 HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
 {
 	OPENFILENAME of;
-	CHOOSEFONT_EX cf;
+	CHOOSEFONT cf;
 	LOGFONT lf;
 	DWORD err;
 	
 	ZeroMemory(&lf, sizeof(LOGFONT));
-	ZeroMemory(&cf, sizeof(CHOOSEFONT_EX));
-	cf.lStructSize = sizeof(CHOOSEFONT_EX);
+	ZeroMemory(&cf, sizeof(CHOOSEFONT));
+	cf.lStructSize = sizeof(CHOOSEFONT);
 	cf.hwndOwner = w;
 	cf.lpLogFont = &lf;
 	cf.Flags = CF_SCREENFONTS | CF_EFFECTS | CF_NOVERTFONTS
-			| CF_ENABLEHOOK | CF_ENABLETEMPLATEHANDLE;
+			| CF_ENABLEHOOK | CF_ENABLETEMPLATEHANDLE | CF_FORCEFONTEXIST;
 	cf.lpfnHook = fontproc;
 	cf.hInstance = (HINSTANCE)fonttemplate();
 	lf.lfQuality = ANTIALIASED_QUALITY;
-	cf.rgbForeground = RGB(255,255,255);
-	cf.rgbBackground = RGB(0,0,0);
+	cf.rgbColors = RGB(255,255,255);
+
+	// NOTE: The 'proper' way to access custom data from within the ChooseFont
+	//       dialog is to pass in a struct pointer in cf.lCustData, and then
+	//       in WM_INITDIALOG, store the CHOOSEFONT pointer agains the window
+	//       with SetWindowLong(). But we know we only have the one font dialog
+	//       ever, and we are waiting for it on our main thread. So we just
+	//       use global variables for our extra font parameters.
+	gAntialiased = TRUE;
+	gBackgroundColor = RGB(0,0,0);
+	gReadFromFile = FALSE;
 	
 	err = ChooseFont((LPCHOOSEFONT)&cf);
 	GlobalFree(cf.hInstance);
@@ -471,14 +474,19 @@ HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
 		}
 		return NULL;
 	}
-	lstrcpy(gFaceName, lf.lfFaceName);
-	// WTF? Docs say iPointSize is "in units of 1/10 of a point", but for me
-	//      it is coming back as 1/7.5ths of a point.
-	gPointSize = (int)(cf.iPointSize/7.5f);
 
-	*tc = cf.rgbForeground;
-	*bc = cf.rgbBackground;
-	if (cf.Flags & CFEX_READCHARSFROMFILE)
+	lstrcpy(gFaceName, lf.lfFaceName);
+	gPointSize = cf.iPointSize/10;
+	gForegroundColor = cf.rgbColors;
+	// NOTE: gAntialiased and gBackgroundColor have been set by fontproc().
+
+	// NOTE: ChooseFont() overwrites lf.lfQuality with whatever it wants when
+	//       returning. So, we set it to what we need to render with.
+	lf.lfQuality = gAntialiased? ANTIALIASED_QUALITY : NONANTIALIASED_QUALITY;
+
+	*tc = cf.rgbColors;
+	*bc = gBackgroundColor;
+	if (gReadFromFile)
 	{
 		ZeroMemory(&of, sizeof(OPENFILENAME));
 		of.lStructSize = sizeof(OPENFILENAME);
@@ -662,7 +670,6 @@ int dofont(HWND parent)
 	bmi.bmiHeader.biYPelsPerMeter = PPM_72DPI;
 	bmi.bmiHeader.biClrUsed = 0;
 	bmi.bmiHeader.biClrImportant = 0;
-	//bm = CreateCompatibleBitmap(screen, width, height);
 	bm = CreateDIBSection(screen, &bmi, DIB_RGB_COLORS, &bmbits, NULL, 0);
 	ReleaseDC(parent,screen);
 	if (!bm)
