@@ -80,7 +80,7 @@ typedef struct tagCHOOSEFONT_EX
 	INT 	iPointSize;
 	DWORD	Flags;
 	COLORREF	rgbForeground;
-	COLORREF	rgbBackground;
+	COLORREF	rgbBackground; // TODO: WTF? this is LPARAM lCustData, but why define a new struct instead of just casting?
 	LPCFHOOKPROC	lpfnHook;
 	LPCTSTR	lpTemplateName;
 	HINSTANCE	hInstance;
@@ -94,9 +94,13 @@ typedef struct tagCHOOSEFONT_EX
 
 TCHAR _msg[1024];
 
-HDC ghDC = NULL;
+#define PPM_72DPI 2835
+
 TCHAR gFaceName[LF_FACESIZE];
 int gPointSize;
+HBITMAP gBitmap;
+BITMAPINFO gBitmapInfo;
+void *gBitmapBits;
 int gWidth, gHeight;
 
 LONG WINAPI MainWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -498,73 +502,94 @@ HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
 	return CreateFontIndirect(&lf);
 }
 
-void writebmp(HWND parent, HDC dc)
+void writebmp(HWND parent, HBITMAP sourceBitmap, BITMAPINFOHEADER *sourceBitmapHeader, void *sourceBits)
 {
-	HANDLE fh;
-	HBITMAP bm;
-	BITMAPINFO *bi;
-	BITMAPINFOHEADER *bmi;
+	HANDLE fh = INVALID_HANDLE_VALUE;
+	BITMAPINFOHEADER *bih = NULL;
 	BITMAPFILEHEADER bmf;
-	unsigned char *bits;
-	DWORD n;
+	unsigned char *bits = NULL;
+	DWORD n, pixel, rowSize;
+	DWORD *dwSourceBits;
+	int x, y;
+	unsigned char *writeBits;
+	LPTSTR errorMessage = TEXT("Unknown error");
+
+	if (!sourceBitmap || !sourceBitmapHeader || !sourceBits
+	|| sourceBitmapHeader->biBitCount!=32) {
+		errorMessage = TEXT("Bad source bitmap");
+		goto error;
+	}
 	
-	bm = GetCurrentObject(dc, OBJ_BITMAP);
-	bi = (BITMAPINFO*)LocalAlloc(LMEM_FIXED, sizeof(BITMAPINFOHEADER)+1024);
-	if (!bi)
-	{
-		wsprintf(_msg, TEXT("No memory: %d\n"), GetLastError());
-		MessageBox(NULL, _msg, TEXT("Error"), MB_ICONERROR | MB_OK);
-		return;
+	bih = (BITMAPINFOHEADER*)LocalAlloc(LMEM_FIXED, sizeof(BITMAPINFOHEADER));
+	if (!bih) {
+		errorMessage = TEXT("No memory");
+		goto error;
 	}
-	bmi = (BITMAPINFOHEADER*)bi;
-	bmi->biSize = sizeof(BITMAPINFOHEADER);
-	bmi->biBitCount = 0;
-	if (!GetDIBits(dc, bm, 0, 0, NULL, bi, DIB_RGB_COLORS))
-	{
-		wsprintf(_msg, TEXT("No bitmap: %d\n"), GetLastError());
-		MessageBox(NULL, _msg, TEXT("Error"), MB_ICONERROR | MB_OK);
-		LocalFree(bi);
-		return;
+	ZeroMemory(bih, sizeof(BITMAPINFOHEADER));
+	bih->biSize = sizeof(BITMAPINFOHEADER);
+	bih->biWidth = sourceBitmapHeader->biWidth;
+	bih->biHeight = sourceBitmapHeader->biHeight;
+	rowSize = (((bih->biWidth * 3)+3)&~3);
+	bih->biPlanes = 1;
+	bih->biBitCount = 24;
+	bih->biCompression = BI_RGB;
+	bih->biSizeImage = bih->biHeight*rowSize;
+	bih->biXPelsPerMeter = PPM_72DPI;
+	bih->biYPelsPerMeter = PPM_72DPI;
+	bih->biClrUsed = 0;
+	bih->biClrImportant = 0;
+
+	bits = LocalAlloc(LPTR, bih->biSizeImage);
+	if (!bits) {
+		errorMessage = TEXT("No memory");
+		goto error;
 	}
-	bits = LocalAlloc(LPTR, bmi->biHeight * (((bmi->biWidth * 3)+3)&~3));
-	if (bits)
-	{
-		bmi->biPlanes = 1;
-		bmi->biBitCount = 24;
-		bmi->biCompression = BI_RGB;
-		bmi->biSizeImage = 0;
-		bmi->biXPelsPerMeter = 0xB13;
-		bmi->biYPelsPerMeter = 0xB13;
-		bmi->biClrUsed = 0;
-		bmi->biClrImportant = 0;
-		GetDIBits(dc, bm, 0, bmi->biHeight, bits, bi, DIB_RGB_COLORS);
-		bmf.bfType = 0x4D42;
-		bmf.bfReserved1 = bmf.bfReserved2 = 0;
-		bmf.bfOffBits = sizeof(BITMAPINFOHEADER) + sizeof(BITMAPFILEHEADER);
-		bmf.bfSize = bmi->biSizeImage + bmf.bfOffBits;
-		fh = selectbmp(parent, gFaceName, gPointSize);
-		if (fh != INVALID_HANDLE_VALUE)
-		{
-			WriteFile(fh, &bmf, sizeof(BITMAPFILEHEADER), &n, NULL);
-			WriteFile(fh, bi, sizeof(BITMAPINFOHEADER), &n, NULL);
-			WriteFile(fh, bits, bmi->biSizeImage, &n, NULL);
-			CloseHandle(fh);
+
+	// Copy source bits, stripping out alpha.
+	dwSourceBits = (DWORD *)sourceBits;
+	writeBits = bits;
+	for (y=0; y<bih->biHeight; ++y) {
+		writeBits = bits+(y*rowSize);
+		for (x=0; x<bih->biWidth; ++x) {
+			pixel = *dwSourceBits++;
+			*writeBits++ = (unsigned char)(pixel&0xFFUL);
+			*writeBits++ = (unsigned char)((pixel&0xFF00UL)>>8);
+			*writeBits++ = (unsigned char)((pixel&0xFF0000UL)>>16);
 		}
-		LocalFree(bits);
 	}
-	else
-	{
-		wsprintf(_msg, TEXT("No memory: %d\n"), GetLastError());
-		MessageBox(NULL, _msg, TEXT("Error"), MB_ICONERROR | MB_OK);
+
+	bmf.bfType = 0x4D42;
+	bmf.bfReserved1 = bmf.bfReserved2 = 0;
+	bmf.bfOffBits = sizeof(BITMAPINFOHEADER) + sizeof(BITMAPFILEHEADER);
+	bmf.bfSize = bih->biSizeImage + bmf.bfOffBits;
+	fh = selectbmp(parent, gFaceName, gPointSize);
+	if (fh==INVALID_HANDLE_VALUE) {
+		errorMessage = TEXT("Cannot open file");
+		goto error;
 	}
-	
-	LocalFree(bi);
+	WriteFile(fh, &bmf, sizeof(BITMAPFILEHEADER), &n, NULL);
+	WriteFile(fh, bih, sizeof(BITMAPINFOHEADER), &n, NULL);
+	WriteFile(fh, bits, bih->biSizeImage, &n, NULL);
+
+	goto cleanup;
+
+error:
+	wsprintf(_msg, TEXT("%s: %d\n"), errorMessage, GetLastError());
+	MessageBox(NULL, _msg, TEXT("Error"), MB_ICONERROR | MB_OK);
+	goto cleanup;
+
+cleanup:
+	if (bih) LocalFree(bih);
+	if (bits) LocalFree(bits);
+	if (fh!=INVALID_HANDLE_VALUE) CloseHandle(fh);
 }
 
 int dofont(HWND parent)
 {
 	HDC screen, dc;
 	HBITMAP bm;
+	BITMAPINFO bmi;
+	void *bmbits;
 	HBRUSH br;
 	COLORREF tc, bc;
 	HFONT tf;
@@ -580,6 +605,7 @@ int dofont(HWND parent)
 	int numchars;
 
 	ZeroMemory(uni, 256 * sizeof(WCHAR));
+	ZeroMemory(&bmi, sizeof(BITMAPINFO));
 	
 	screen = GetDC(parent);
 	if (!screen)
@@ -625,7 +651,19 @@ int dofont(HWND parent)
 	
 	width = (mx.tmMaxCharWidth + 8) * 18;
 	height = (mx.tmHeight + 8) * 16;
-	bm = CreateCompatibleBitmap(screen, width, height);
+	bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	bmi.bmiHeader.biWidth = width;
+	bmi.bmiHeader.biHeight = height;
+	bmi.bmiHeader.biPlanes = 1;
+	bmi.bmiHeader.biBitCount = 32;
+	bmi.bmiHeader.biCompression = BI_RGB;
+	bmi.bmiHeader.biSizeImage = width*height*4;
+	bmi.bmiHeader.biXPelsPerMeter = PPM_72DPI;
+	bmi.bmiHeader.biYPelsPerMeter = PPM_72DPI;
+	bmi.bmiHeader.biClrUsed = 0;
+	bmi.bmiHeader.biClrImportant = 0;
+	//bm = CreateCompatibleBitmap(screen, width, height);
+	bm = CreateDIBSection(screen, &bmi, DIB_RGB_COLORS, &bmbits, NULL, 0);
 	ReleaseDC(parent,screen);
 	if (!bm)
 	{
@@ -635,7 +673,10 @@ int dofont(HWND parent)
 		return 1;
 	}
 	DeleteObject(SelectObject(dc, bm));
+
+	ZeroMemory(bmbits, bmi.bmiHeader.biSizeImage);
 	
+	SetBkMode(dc, TRANSPARENT);
 	rc.left = 0; rc.top = 0;
 	rc.right = width; rc.bottom = height;
 	br = CreateSolidBrush(bc);
@@ -703,12 +744,15 @@ int dofont(HWND parent)
 		}
 	}
 	DeleteObject(br);
+	DeleteDC(dc);
 
-	if (ghDC)
-		DeleteDC(ghDC);
-	ghDC = dc;
+	gBitmap = bm;
+	gBitmapInfo = bmi;
+	gBitmapBits = bmbits;
 	gWidth = width;
 	gHeight = height;
+
+	GdiFlush();
 
 	return 0;
 }
@@ -771,7 +815,7 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		if (!first && ((LPWINDOWPOS)lp)->flags & SWP_SHOWWINDOW)
 		{
 			first = TRUE;
-			writebmp(wnd, ghDC);
+			writebmp(wnd, gBitmap, &gBitmapInfo.bmiHeader, gBitmapBits);
 		}
 		break;
 	case WM_SIZE:
@@ -779,15 +823,21 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		break;
 	case WM_PAINT:
 		dc = BeginPaint(wnd, &ps);
-		if (ghDC)
+		if (gBitmap)
 		{
-			BitBlt(dc, 0, 0, gWidth, gHeight, ghDC, 0, 0, SRCCOPY);
+			StretchDIBits(dc,
+				0, 0, gWidth, gHeight,
+				0, 0, gWidth, gHeight,
+				gBitmapBits, &gBitmapInfo, DIB_RGB_COLORS, SRCCOPY);
 		}
 		EndPaint(wnd, &ps);
 		break;
 	case WM_CLOSE:
-		if (ghDC)
-			DeleteDC(ghDC);
+		if (gBitmap) {
+			DeleteObject(gBitmap);
+			gBitmap = 0;
+			gBitmapBits = NULL;
+		}
 		DestroyWindow(wnd);
 		return TRUE;
 	case WM_DESTROY:
