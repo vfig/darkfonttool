@@ -30,7 +30,7 @@
 
 #include "wfon-dlg.h"
 
-static const TCHAR szAppName[] = TEXT("WFont");
+static const TCHAR szAppName[] = TEXT("WFont 1.3");
 
 static const COLORREF	_ctable[] = {
 	0x000000, 0xDDDDDD, 0xB6B6B6, 0x969696, 0x7C7C7C, 0x666666, 0x545454, 0x454545,
