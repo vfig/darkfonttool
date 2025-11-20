@@ -19,6 +19,7 @@
  *    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  *
  *****************************************************************************/
+#include <math.h>
 #define UNICODE 1
 #define WIN32_LEAN_AND_MEAN
 #define WINVER 0x0400
@@ -602,14 +603,16 @@ int dofont(HWND parent)
 	COLORREF tc, bc;
 	HFONT tf;
 	TEXTMETRIC mx;
-	RECT rc;
+	RECT rc, boxrc;
 	int x,y;
 	int width,height;
+	int pad;
 	DWORD n,c;
 	char cp850[4];
 	WCHAR uni[256];
 	TCHAR charfile[1024];
 	WCHAR *p;
+	ABCFLOAT abcf;
 	int numchars;
 
 	ZeroMemory(uni, 256 * sizeof(WCHAR));
@@ -656,7 +659,7 @@ int dofont(HWND parent)
 		ReleaseDC(parent,screen);
 		return 1;
 	}
-	
+
 	width = (mx.tmMaxCharWidth + 8) * 18;
 	height = (mx.tmHeight + 8) * 16;
 	bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -709,7 +712,23 @@ int dofont(HWND parent)
 			DrawTextW(dc, p, 1, &rc, DT_CALCRECT | DT_NOCLIP | DT_EXTERNALLEADING | DT_SINGLELINE | DT_NOPREFIX);
 			rc.right += GetTextCharacterExtra(dc) + 2;
 			rc.bottom += 2;
-			FrameRect(dc, &rc, br);
+			boxrc = rc;
+			if (GetCharABCWidthsFloat(dc, p[0], p[0], &abcf)) {
+				// Check if the glyph underhangs the start.
+				if (abcf.abcfA<0.0) {
+					pad = (int)ceil(fabs(abcf.abcfA));
+					rc.left += pad;
+					rc.right += pad;
+					boxrc.right += pad;
+				}
+				// Check if the glyph overhands the end.
+				if (abcf.abcfC<0.0) {
+					pad = (int)ceil(fabs(abcf.abcfC));
+					rc.right += pad;
+					boxrc.right += pad;
+				}
+			}
+			FrameRect(dc, &boxrc, br);
 			rc.left += 1;
 			rc.top += 1;
 			DrawTextW(dc, p, 1, &rc, DT_NOCLIP | DT_SINGLELINE | DT_NOPREFIX);
@@ -720,6 +739,8 @@ int dofont(HWND parent)
 		}
 		else
 		{
+			// TODO disentangle this gross (and invalid) cp850 assumption, and
+			//      remove the text-drawing duplication.
 			wsprintfA(cp850, "%c", (char)n);
 			c = MultiByteToWideChar(850, MB_PRECOMPOSED | MB_ERR_INVALID_CHARS | MB_USEGLYPHCHARS,
 					cp850, 1, uni, 3);
@@ -737,7 +758,23 @@ int dofont(HWND parent)
 				DrawTextW(dc, uni, c, &rc, DT_CALCRECT | DT_NOCLIP | DT_EXTERNALLEADING | DT_SINGLELINE | DT_NOPREFIX);
 				rc.right += GetTextCharacterExtra(dc) + 2;
 				rc.bottom += 2;
-				FrameRect(dc, &rc, br);
+				boxrc = rc;
+				if (GetCharABCWidthsFloat(dc, uni[0], uni[0], &abcf)) {
+					// Check if the glyph underhangs the start.
+					if (abcf.abcfA<0.0) {
+						pad = (int)ceil(fabs(abcf.abcfA));
+						rc.left += pad;
+						rc.right += pad;
+						boxrc.right += pad;
+					}
+					// Check if the glyph overhands the end.
+					if (abcf.abcfC<0.0) {
+						pad = (int)ceil(fabs(abcf.abcfC));
+						rc.right += pad;
+						boxrc.right += pad;
+					}
+				}
+				FrameRect(dc, &boxrc, br);
 				rc.left += 1;
 				rc.top += 1;
 				DrawTextW(dc, uni, c, &rc, DT_NOCLIP | DT_SINGLELINE | DT_NOPREFIX);
