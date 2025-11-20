@@ -518,66 +518,18 @@ HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
 	return CreateFontIndirect(&lf);
 }
 
-void writebmp(HWND parent, HBITMAP sourceBitmap, BITMAPINFOHEADER *sourceBitmapHeader, void *sourceBits)
+void writebmp(HWND parent, HBITMAP bm, BITMAPINFOHEADER *bih, void *bmbits)
 {
 	HANDLE fh = INVALID_HANDLE_VALUE;
-	BITMAPINFOHEADER *bih = NULL;
 	BITMAPFILEHEADER bmf;
-	unsigned char *bits = NULL;
-	DWORD n, pixel, rowSize;
-	DWORD *dwSourceBits;
-	int x, y;
-	unsigned char *writeBits;
+	DWORD n;
 	LPTSTR errorMessage = TEXT("Unknown error");
 
-	if (!sourceBitmap || !sourceBitmapHeader || !sourceBits
-	|| sourceBitmapHeader->biBitCount!=32) {
-		errorMessage = TEXT("Bad source bitmap");
+	if (!bm || !bih || !bmbits || bih->biBitCount!=24) {
+		errorMessage = TEXT("Bad bitmap");
 		goto error;
 	}
 	
-	bih = (BITMAPINFOHEADER*)LocalAlloc(LMEM_FIXED, sizeof(BITMAPINFOHEADER));
-	if (!bih) {
-		errorMessage = TEXT("No memory");
-		goto error;
-	}
-	ZeroMemory(bih, sizeof(BITMAPINFOHEADER));
-	bih->biSize = sizeof(BITMAPINFOHEADER);
-	bih->biWidth = sourceBitmapHeader->biWidth;
-	bih->biHeight = sourceBitmapHeader->biHeight;
-	rowSize = (((bih->biWidth * 3)+3)&~3);
-	bih->biPlanes = 1;
-	bih->biBitCount = 24;
-	bih->biCompression = BI_RGB;
-	bih->biSizeImage = bih->biHeight*rowSize;
-	bih->biXPelsPerMeter = PPM_72DPI;
-	bih->biYPelsPerMeter = PPM_72DPI;
-	bih->biClrUsed = 0;
-	bih->biClrImportant = 0;
-
-	bits = LocalAlloc(LPTR, bih->biSizeImage);
-	if (!bits) {
-		errorMessage = TEXT("No memory");
-		goto error;
-	}
-
-	// TODO: Since we dont actually need a 32 bit DIB to render into for
-	//       ClearType to not be involved, I should change gBitmap to be
-	//       always 24 bit, then this shit is not needed:
-
-	// Copy source bits, stripping out alpha.
-	dwSourceBits = (DWORD *)sourceBits;
-	writeBits = bits;
-	for (y=0; y<bih->biHeight; ++y) {
-		writeBits = bits+(y*rowSize);
-		for (x=0; x<bih->biWidth; ++x) {
-			pixel = *dwSourceBits++;
-			*writeBits++ = (unsigned char)(pixel&0xFFUL);
-			*writeBits++ = (unsigned char)((pixel&0xFF00UL)>>8);
-			*writeBits++ = (unsigned char)((pixel&0xFF0000UL)>>16);
-		}
-	}
-
 	bmf.bfType = 0x4D42;
 	bmf.bfReserved1 = bmf.bfReserved2 = 0;
 	bmf.bfOffBits = sizeof(BITMAPINFOHEADER) + sizeof(BITMAPFILEHEADER);
@@ -589,7 +541,7 @@ void writebmp(HWND parent, HBITMAP sourceBitmap, BITMAPINFOHEADER *sourceBitmapH
 	}
 	WriteFile(fh, &bmf, sizeof(BITMAPFILEHEADER), &n, NULL);
 	WriteFile(fh, bih, sizeof(BITMAPINFOHEADER), &n, NULL);
-	WriteFile(fh, bits, bih->biSizeImage, &n, NULL);
+	WriteFile(fh, bmbits, bih->biSizeImage, &n, NULL);
 
 	goto cleanup;
 
@@ -599,8 +551,6 @@ error:
 	goto cleanup;
 
 cleanup:
-	if (bih) LocalFree(bih);
-	if (bits) LocalFree(bits);
 	if (fh!=INVALID_HANDLE_VALUE) CloseHandle(fh);
 }
 
@@ -617,6 +567,7 @@ int dofont(HWND parent)
 	RECT rc, boxrc;
 	int x,y;
 	int width,height;
+	DWORD rowSize;
 	int pad;
 	int i;
 	DWORD c;
@@ -688,13 +639,14 @@ int dofont(HWND parent)
 
 	width = (mx.tmMaxCharWidth + 8) * 18;
 	height = (mx.tmHeight + 8) * 16;
+	rowSize = (((width * 3)+3)&~3);
 	bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
 	bmi.bmiHeader.biWidth = width;
 	bmi.bmiHeader.biHeight = height;
 	bmi.bmiHeader.biPlanes = 1;
-	bmi.bmiHeader.biBitCount = 32;
+	bmi.bmiHeader.biBitCount = 24;
 	bmi.bmiHeader.biCompression = BI_RGB;
-	bmi.bmiHeader.biSizeImage = width*height*4;
+	bmi.bmiHeader.biSizeImage = rowSize*height;
 	bmi.bmiHeader.biXPelsPerMeter = PPM_72DPI;
 	bmi.bmiHeader.biYPelsPerMeter = PPM_72DPI;
 	bmi.bmiHeader.biClrUsed = 0;
