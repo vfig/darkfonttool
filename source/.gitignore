@@ -2,3 +2,6 @@
 *.obj
 *.res
 *.exe
+
+# Generated source files:
+wfon-dlg.h
