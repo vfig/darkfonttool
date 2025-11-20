@@ -618,7 +618,8 @@ int dofont(HWND parent)
 	int x,y;
 	int width,height;
 	int pad;
-	DWORD n,c;
+	int i;
+	DWORD c;
 	char cp850[4];
 	WCHAR uni[256];
 	TCHAR charfile[1024];
@@ -660,7 +661,21 @@ int dofont(HWND parent)
 		numchars = readchars(charfile, uni);
 	}
 	else
-		numchars = 0;
+	{
+		// Get CP850 wchars, skipping control characters the 0-31.
+		for (i=0; i<(256-32); ++i)
+		{
+			wsprintfA(cp850, "%c", (char)(i+32));
+			c = MultiByteToWideChar(850,
+				MB_PRECOMPOSED | MB_ERR_INVALID_CHARS | MB_USEGLYPHCHARS,
+				cp850, 1, &uni[i], 1);
+			if (c == 0)
+			{
+				uni[i] = 0x2593; //32; // Substitute a space.
+			}
+		}
+		numchars = i;
+	}
 	
 	if (!GetTextMetrics(dc, &mx))
 	{
@@ -711,88 +726,40 @@ int dofont(HWND parent)
 	x = 2;
 	y = mx.tmHeight/2;
 	p = uni;
-	for (n = (numchars) ? 0 : 0x20; n <= 0xFF; n++)
+	for (i = 0; i < numchars; i++)
 	{
 		rc.left = x;
 		rc.top = y;
 		rc.bottom = y + mx.tmHeight + 2;
-		if (numchars)
-		{
-			rc.right = rc.left;
-			rc.bottom = rc.top;
-			DrawTextW(dc, p, 1, &rc, DT_CALCRECT | DT_NOCLIP | DT_EXTERNALLEADING | DT_SINGLELINE | DT_NOPREFIX);
-			rc.right += GetTextCharacterExtra(dc) + 2;
-			rc.bottom += 2;
-			boxrc = rc;
-			if (GetCharABCWidthsFloat(dc, p[0], p[0], &abcf)) {
-				// Check if the glyph underhangs the start.
-				if (abcf.abcfA<0.0) {
-					pad = (int)ceil(fabs(abcf.abcfA));
-					rc.left += pad;
-					rc.right += pad;
-					boxrc.right += pad;
-				}
-				// Check if the glyph overhands the end.
-				if (abcf.abcfC<0.0) {
-					pad = (int)ceil(fabs(abcf.abcfC));
-					rc.right += pad;
-					boxrc.right += pad;
-				}
+		rc.right = rc.left;
+		rc.bottom = rc.top;
+		DrawTextW(dc, p, 1, &rc, DT_CALCRECT | DT_NOCLIP | DT_EXTERNALLEADING | DT_SINGLELINE | DT_NOPREFIX);
+		rc.right += GetTextCharacterExtra(dc) + 2;
+		rc.bottom += 2;
+		boxrc = rc;
+		if (GetCharABCWidthsFloat(dc, p[0], p[0], &abcf)) {
+			// Check if the glyph underhangs the start.
+			if (abcf.abcfA<0.0) {
+				pad = (int)ceil(fabs(abcf.abcfA));
+				rc.left += pad;
+				rc.right += pad;
+				boxrc.right += pad;
 			}
-			FrameRect(dc, &boxrc, br);
-			rc.left += 1;
-			rc.top += 1;
-			DrawTextW(dc, p, 1, &rc, DT_NOCLIP | DT_SINGLELINE | DT_NOPREFIX);
-			x = rc.right + 4;
-			p++;
-			if (--numchars == 0)
-				break;
-		}
-		else
-		{
-			// TODO disentangle this gross (and invalid) cp850 assumption, and
-			//      remove the text-drawing duplication.
-			wsprintfA(cp850, "%c", (char)n);
-			c = MultiByteToWideChar(850, MB_PRECOMPOSED | MB_ERR_INVALID_CHARS | MB_USEGLYPHCHARS,
-					cp850, 1, uni, 3);
-			if (c == 0)
-			{
-				uni[0] = 0;
-				rc.right = x + 3;
-				FrameRect(dc, &rc, br);
-				x += 7;
-			}
-			else
-			{
-				rc.right = rc.left;
-				rc.bottom = rc.top;
-				DrawTextW(dc, uni, c, &rc, DT_CALCRECT | DT_NOCLIP | DT_EXTERNALLEADING | DT_SINGLELINE | DT_NOPREFIX);
-				rc.right += GetTextCharacterExtra(dc) + 2;
-				rc.bottom += 2;
-				boxrc = rc;
-				if (GetCharABCWidthsFloat(dc, uni[0], uni[0], &abcf)) {
-					// Check if the glyph underhangs the start.
-					if (abcf.abcfA<0.0) {
-						pad = (int)ceil(fabs(abcf.abcfA));
-						rc.left += pad;
-						rc.right += pad;
-						boxrc.right += pad;
-					}
-					// Check if the glyph overhands the end.
-					if (abcf.abcfC<0.0) {
-						pad = (int)ceil(fabs(abcf.abcfC));
-						rc.right += pad;
-						boxrc.right += pad;
-					}
-				}
-				FrameRect(dc, &boxrc, br);
-				rc.left += 1;
-				rc.top += 1;
-				DrawTextW(dc, uni, c, &rc, DT_NOCLIP | DT_SINGLELINE | DT_NOPREFIX);
-				x = rc.right + 4;
+			// Check if the glyph overhands the end.
+			if (abcf.abcfC<0.0) {
+				pad = (int)ceil(fabs(abcf.abcfC));
+				rc.right += pad;
+				boxrc.right += pad;
 			}
 		}
-		if ((n&0xF) == 0xF)
+		FrameRect(dc, &boxrc, br);
+		rc.left += 1;
+		rc.top += 1;
+		DrawTextW(dc, p, 1, &rc, DT_NOCLIP | DT_SINGLELINE | DT_NOPREFIX);
+		x = rc.right + 4;
+		p++;
+
+		if ((i&0xF) == 0xF)
 		{
 			x = 2;
 			y = rc.bottom + 5;
