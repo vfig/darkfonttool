@@ -481,19 +481,16 @@ HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
 	gForegroundColor = cf.rgbColors;
 	// NOTE: gAntialiased and gBackgroundColor have been set by fontproc().
 
+	// NOTE: ChooseFont() returns lfHeight in logical units, converted from
+	//       the point size selection in the dialog. But we need the point
+	//       size in 72 ppi (i.e. 36pt = 36 pixel), regardless of what the
+	//       DC logical units are. We don't have to convert; we get the point
+	//       size already from cf.iPointSize.
+	lf.lfHeight = gPointSize;
+
 	// NOTE: ChooseFont() overwrites lf.lfQuality with whatever it wants when
 	//       returning. So, we set it to what we need to render with.
 	lf.lfQuality = gAntialiased? ANTIALIASED_QUALITY : NONANTIALIASED_QUALITY;
-
-	// BUG: I have introduced a bug where the output text size is now much larger
-	//      than the old version (e.g. 62 pixels high for 36pt instead of 38?)
-	//      not sure which is *correct*, but i ought to remain compatible.
-	//      per the LOGFONT docs, the following might correct for this:
-	//
-	// 			lf.lfHeight = -MulDiv(PointSize, GetDeviceCaps(hDC, LOGPIXELSY), 72);
-	//
-	//      Also, Telliamed was doing something like that in fontproc, so maybe
-	//      I have also busted the preview size?
 
 	*tc = cf.rgbColors;
 	*bc = gBackgroundColor;
