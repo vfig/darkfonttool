@@ -533,9 +533,6 @@ void writebmp(HWND parent, HBITMAP sourceBitmap, BITMAPINFOHEADER *sourceBitmapH
 	unsigned char *writeBits;
 	LPTSTR errorMessage = TEXT("Unknown error");
 
-	// BUG: If you cancel the file selection dialog, I now show an error, which
-	//      didnt happen before. So I ought not.
-
 	if (!sourceBitmap || !sourceBitmapHeader || !sourceBits
 	|| sourceBitmapHeader->biBitCount!=32) {
 		errorMessage = TEXT("Bad source bitmap");
@@ -590,8 +587,8 @@ void writebmp(HWND parent, HBITMAP sourceBitmap, BITMAPINFOHEADER *sourceBitmapH
 	bmf.bfSize = bih->biSizeImage + bmf.bfOffBits;
 	fh = selectbmp(parent, gFaceName, gPointSize);
 	if (fh==INVALID_HANDLE_VALUE) {
-		errorMessage = TEXT("Cannot open file");
-		goto error;
+		// if an error occurred, selectbmp() already showed an error message.
+		goto cleanup;
 	}
 	WriteFile(fh, &bmf, sizeof(BITMAPFILEHEADER), &n, NULL);
 	WriteFile(fh, bih, sizeof(BITMAPINFOHEADER), &n, NULL);
