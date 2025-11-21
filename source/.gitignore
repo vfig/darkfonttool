@@ -3,6 +3,7 @@
 *.res
 *.exe
 *.pdb
+*.ilk
 
 # Generated source files:
 wfon-dlg.h
