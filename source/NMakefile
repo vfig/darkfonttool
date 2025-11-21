@@ -23,9 +23,20 @@
 .SUFFIXES: .c .obj .exe
 
 CC = cl -nologo
+
 # -Wno-strict-aliasing equivalent?
-CFLAGS = /W3 /Zi -O2 -I/usr/local/include -D_CRT_SECURE_NO_WARNINGS
+CFLAGS = /W3 -I/usr/local/include -D_CRT_SECURE_NO_WARNINGS
+!IFDEF DEBUG
+CFLAGS = $(CFLAGS) /Zi
+!ELSE
+CFLAGS = $(CFLAGS) -O2
+!ENDIF
+
 LDFLAGS = /MT
+!IFDEF DEBUG
+LDFLAGS = $(LDFLAGS) /Zi
+!ENDIF
+
 LIBS = /usr/local/lib/libungif.a /usr/local/lib/libpng.a /usr/local/lib/libz.a
 RC = rc
 RCFLAGS = /r
@@ -75,7 +86,7 @@ wfon.obj: wfon.c wfon-dlg.h
 	$(CC) $(CFLAGS) -c wfon.c
 
 wfon.exe: wfon.obj
-	$(CC) /Zi $(LDFLAGS) -I. advapi32.lib comdlg32.lib gdi32.lib user32.lib -Fe$@ wfon.obj /link /INCREMENTAL:NO
+	$(CC) $(LDFLAGS) -I. advapi32.lib comdlg32.lib gdi32.lib user32.lib -Fe$@ wfon.obj /link /INCREMENTAL:NO
 
 clean-wfon:
 	$(RM) wfon.exe
