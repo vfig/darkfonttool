@@ -24,12 +24,19 @@
 
 CC = cl -nologo
 # -Wno-strict-aliasing equivalent?
-CFLAGS = /W3 /Zi -O2 -I/usr/local/include -D_CRT_SECURE_NO_WARNINGS
-LDFLAGS = /MT
+
+CFLAGS = /Zi /W3 -I/usr/local/include -D_CRT_SECURE_NO_WARNINGS
+!IFNDEF DEBUG
+CFLAGS = $(CFLAGS) -O2
+!ENDIF
+
+LDFLAGS = /Zi /MT
+
 LIBS = /usr/local/lib/libungif.a /usr/local/lib/libpng.a /usr/local/lib/libz.a
 RC = rc
 RCFLAGS = /r
 RM = del /Q
+EXEDIR = ..
 
 .c.obj:
 	$(CC) $(CFLAGS) -c -Fo$@ $<
@@ -37,13 +44,15 @@ RM = del /Q
 .obj.exe:
 	$(CC) $(CFLAGS) -Fe$@ $<
 
-# TODO: restore thieffon build
-#all: thieffon.exe wfon.exe
-all: wfon.exe
+# TODO: restore thieffon build+clean
+# all: thieffon wfon
+all: wfon
 
-clean: clean-mkresinc clean-wfon clean-thieffon
+clean: clean-mkresinc clean-wfon
 
-thieffon.exe: thieffon.obj file.obj bmp.obj pcx.obj gif.obj png.obj pal.obj
+thieffon: $(EXEDIR)\thieffon.exe
+
+$(EXEDIR)\thieffon.exe: thieffon.obj file.obj bmp.obj pcx.obj gif.obj png.obj pal.obj
 	$(CC) $(LDFLAGS) -Fe$@ $** $(LIBS)
 
 thieffon.obj: thieffon.c defs.h
@@ -55,11 +64,11 @@ png.obj: png.c defs.h
 pal.obj: pal.c defs.h
 
 clean-thieffon:
-	$(RM) thieffon.exe
+	$(RM) $(EXEDIR)\thieffon.exe
 	$(RM) thieffon.obj
 
 mkresinc.exe: mkresinc.obj
-	$(CC) $(LDFLAGS) -Fe$@ mkresinc.obj
+	$(CC) $(LDFLAGS) -Fe$@ mkresinc.obj /link /INCREMENTAL:NO
 
 clean-mkresinc:
 	$(RM) mkresinc.exe
@@ -74,12 +83,14 @@ wfon-dlg.h: wfon.res mkresinc.exe
 wfon.obj: wfon.c wfon-dlg.h
 	$(CC) $(CFLAGS) -c wfon.c
 
-wfon.exe: wfon.obj
-	$(CC) /Zi $(LDFLAGS) -I. advapi32.lib comdlg32.lib gdi32.lib user32.lib -Fe$@ wfon.obj /link /INCREMENTAL:NO
+wfon: $(EXEDIR)\wfon.exe
+
+$(EXEDIR)\wfon.exe: wfon.obj
+	$(CC) $(LDFLAGS) -I. advapi32.lib comdlg32.lib gdi32.lib user32.lib -Fe$@ wfon.obj /link /INCREMENTAL:NO
 
 clean-wfon:
-	$(RM) wfon.exe
+	$(RM) $(EXEDIR)\wfon.exe
+	$(RM) $(EXEDIR)\wfon.pdb
 	$(RM) wfon.obj
-	$(RM) wfon.pdb
 	$(RM) wfon.res
 	$(RM) wfon-dlg.h

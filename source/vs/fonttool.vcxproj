@@ -34,16 +34,16 @@
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <NMakeOutput>$(SolutionDir)..\wfon.exe</NMakeOutput>
-    <NMakeCleanCommandLine>$(SolutionDir)..\build_msvc.bat clean</NMakeCleanCommandLine>
-    <NMakeReBuildCommandLine>$(SolutionDir)..\build_msvc.bat clean wfon.exe</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>$(SolutionDir)..\build_msvc.bat clean-wfon</NMakeCleanCommandLine>
+    <NMakeReBuildCommandLine>$(SolutionDir)..\build_msvc.bat clean-wfon wfon "DEBUG=1"</NMakeReBuildCommandLine>
     <NMakePreprocessorDefinitions>WIN32;_DEBUG;$(NMakePreprocessorDefinitions)</NMakePreprocessorDefinitions>
-    <NMakeBuildCommandLine>$(SolutionDir)..\build_msvc.bat wfon.exe</NMakeBuildCommandLine>
+    <NMakeBuildCommandLine>$(SolutionDir)..\build_msvc.bat wfon "DEBUG=1"</NMakeBuildCommandLine>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
-    <NMakeBuildCommandLine>$(SolutionDir)..\build_msvc.bat wfon.exe</NMakeBuildCommandLine>
+    <NMakeBuildCommandLine>$(SolutionDir)..\build_msvc.bat wfon</NMakeBuildCommandLine>
     <NMakeOutput>$(SolutionDir)..\wfon.exe</NMakeOutput>
-    <NMakeCleanCommandLine>$(SolutionDir)..\build_msvc.bat clean</NMakeCleanCommandLine>
-    <NMakeReBuildCommandLine>$(SolutionDir)..\build_msvc.bat clean wfon.exe</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>$(SolutionDir)..\build_msvc.bat clean-wfon</NMakeCleanCommandLine>
+    <NMakeReBuildCommandLine>$(SolutionDir)..\build_msvc.bat clean-wfon wfon</NMakeReBuildCommandLine>
     <NMakePreprocessorDefinitions>WIN32;NDEBUG;$(NMakePreprocessorDefinitions)</NMakePreprocessorDefinitions>
   </PropertyGroup>
   <ItemDefinitionGroup>
