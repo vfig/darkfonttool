@@ -866,6 +866,28 @@ void selectcomboitem(int id, int index)
 	SendMessage(combo, CB_SETCURSEL, index, 0);
 }
 
+int CALLBACK enumfontexproc(const LOGFONT *lf, const TEXTMETRIC *tm,
+	DWORD fonttype, LPARAM userdata)
+{
+	static int counter;
+	const ENUMLOGFONTEX *elf = (ENUMLOGFONTEX *)lf;
+
+	// if (fonttype==TRUETYPE_FONTTYPE) {
+	// 	NEWTEXTMETRIC *ntm = (NEWTEXTMETRIC *)tm;
+	// } else {
+	// }
+
+	Log(TEXT("Font %1!d!:\n"), counter++);
+	Log(TEXT("  ttf: %1!d!\n"), ((fonttype&TRUETYPE_FONTTYPE)==TRUETYPE_FONTTYPE));
+	Log(TEXT("  name: %1!s!\n"), lf->lfFaceName);
+	Log(TEXT("  full: %1!s!\n"), elf->elfFullName);
+	Log(TEXT("  style: %1!s!\n"), elf->elfStyle);
+	Log(TEXT("  script: %1!s!\n"), elf->elfScript);
+	Log(TEXT("  weight: %1!d!  italic: %2!d!\n"), lf->lfWeight, lf->lfItalic);
+
+	return TRUE;
+}
+
 void fillfontcombo(int id)
 {
 	static LPTSTR foo[] = {
@@ -887,6 +909,20 @@ void fillfontcombo(int id)
 		if (index!=CB_ERR) {
 			SendMessage(combo, CB_SETITEMDATA, index, (LPARAM)i);
 		}
+	}
+
+	{
+		LOGFONT lf;
+		HDC dc;
+		LPARAM userdata = 0;
+
+		Log(TEXT("------------ FONTS ------------\n"));
+		ZeroMemory(&lf, sizeof(LOGFONT));
+		lf.lfCharSet = DEFAULT_CHARSET;
+		dc = GetDC(combo);
+		EnumFontFamiliesExW(dc, &lf, enumfontexproc, userdata, 0);
+		ReleaseDC(combo, dc);
+		Log(TEXT("\n"));
 	}
 }
 
