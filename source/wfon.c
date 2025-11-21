@@ -68,10 +68,6 @@ static const COLORREF	_ctable[] = {
 	0x002D79, 0x002364, 0x001950, 0x000F3B, 0x0000FF, 0x0000FF, 0xFF00FF, 0x000000
 };
 
-static int kFontSizes[] = {
-	8, 9, 10, 11, 12, 14, 16, 18, 20, 22,
-	24, 26, 28, 36, 48, 72,
-};
 static const int kDefaultFontSize = 24;
 
 // TODO: i think these can go
@@ -84,6 +80,7 @@ TCHAR _msg[1024];
 
 #define PPM_72DPI 2835
 
+LOGFONT gFontInfo;
 TCHAR gFaceName[LF_FACESIZE];
 int gPointSize;
 BOOL gAntialiased;
@@ -95,28 +92,19 @@ HBITMAP gBitmap;
 BITMAPINFO gBitmapInfo;
 void *gBitmapBits;
 int gWidth, gHeight;
-HBRUSH gForegroundColorBrush;
-HBRUSH gBackgroundColorBrush;
 
 enum {
 	idPanel = 1,
 
-	// First row, left to right:
 	idFontLabel,
-	idFontCombo,
-	idStyleLabel,
-	idStyleCombo,
-	idSizeLabel,
-	idSizeCombo,
-	idCodepageLabel,
-	idCodepageCombo,
-
-	// Second row, left to right:
+	idFontButton,
 	idFgColorLabel,
 	idFgColorButton,
 	idBgColorLabel,
 	idBgColorButton,
 	idAntialiasCheckbox,
+	idCodepageLabel,
+	idCodepageCombo,
 	idSaveAsButton,
 
 	kControlCount
@@ -369,100 +357,6 @@ int selectcolor(HWND parent, COLORREF *color)
 	return 0;
 }
 
-UINT WINAPI fontproc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
-{
-	static LPCHOOSEFONT cf = NULL;
-	static COLORREF tc = 0, bc = 0;
-	COLORREF c;
-	HDC dc;
-	RECT rc;
-
-/*
-	GetWindowRect(GetDlgItem(dlg, FCTL_FG), &rc);
-	MapWindowPoints(NULL, dlg, (POINT*)&rc, 2);
-*/
-	switch (msg)
-	{
-	case WM_INITDIALOG:
-		cf = (LPCHOOSEFONT)lp;
-		CheckDlgButton(dlg, FCTL_AA, 
-				(cf->lpLogFont->lfQuality == NONANTIALIASED_QUALITY) ? BST_UNCHECKED : BST_CHECKED);
-		tc = cf->rgbColors;
-		bc = gBackgroundColor;
-		// Set the (hidden) color dropdown to our foreground color.
-		SendDlgItemMessage(dlg, cmb4, CB_SETITEMDATA,
-				SendDlgItemMessage(dlg, cmb4, CB_GETCURSEL, 0,0), tc);
-		// Default to 24 point.
-		//SetDlgItemInt(dlg, cmb3, 24, FALSE);
-		SendDlgItemMessage(dlg, cmb3, CB_SELECTSTRING, -1, (LPARAM)(TEXT("24")));
-		return TRUE;
-	case WM_COMMAND:
-		switch (wp)
-		{
-		case IDOK:
-			gAntialiased = (IsDlgButtonChecked(dlg,FCTL_AA) == BST_CHECKED);
-			gBackgroundColor = bc;
-			gReadFromFile = (IsDlgButtonChecked(dlg,FCTL_FILE) == BST_CHECKED);
-			return FALSE;
-		case FCTL_FG:
-			c = tc;
-			if (selectcolor(dlg, &c) == 0)
-			{
-				tc = c;
-				InvalidateRect(GetDlgItem(dlg, FCTL_FG), NULL, TRUE);
-				// Set the (hidden) color dropdown to our foreground color.
-				SendDlgItemMessage(dlg, cmb4, CB_SETITEMDATA,
-						SendDlgItemMessage(dlg, cmb4, CB_GETCURSEL, 0,0), c);
-				GetWindowRect(GetDlgItem(dlg, stc5), &rc);
-				MapWindowPoints(NULL, dlg, (POINT*)&rc, 2);
-				InvalidateRect(dlg, &rc, TRUE);
-			}
-			return TRUE;
-		case FCTL_BG:
-			c = bc;
-			if (selectcolor(dlg, &c) == 0)
-			{
-				bc = c;
-				InvalidateRect(GetDlgItem(dlg, FCTL_BG), NULL, TRUE);
-				GetWindowRect(GetDlgItem(dlg, stc5), &rc);
-				MapWindowPoints(NULL, dlg, (POINT*)&rc, 2);
-				InvalidateRect(dlg, &rc, TRUE);
-			}
-			return TRUE;
-		case FCTL_AA:
-				GetWindowRect(GetDlgItem(dlg, stc5), &rc);
-				MapWindowPoints(NULL, dlg, (POINT*)&rc, 2);
-				InvalidateRect(dlg, &rc, TRUE);
-			break;
-		}
-		break;
-	case WM_PAINT:
-		if (GetUpdateRect(dlg, &rc, FALSE))
-		{
-			GetWindowRect(GetDlgItem(dlg, stc5), &rc);
-			MapWindowPoints(NULL, dlg, (POINT*)&rc, 2);
-			dc = GetDC(dlg);
-			drawsample(dlg, dc, &rc, tc, bc);
-			ReleaseDC(dlg, dc);
-			ValidateRect(dlg, &rc);
-		}
-		break;
-	case WM_DRAWITEM:
-		if (((LPDRAWITEMSTRUCT)lp)->CtlID == FCTL_FG)
-		{
-			drawcolor((LPDRAWITEMSTRUCT)lp, tc);
-			return TRUE;
-		}
-		else if (((LPDRAWITEMSTRUCT)lp)->CtlID == FCTL_BG)
-		{
-			drawcolor((LPDRAWITEMSTRUCT)lp, bc);
-			return TRUE;
-		}
-		break;
-	}
-	return FALSE;
-}
-
 HANDLE fonttemplate()
 {
 	HGLOBAL hg;
@@ -477,72 +371,43 @@ HANDLE fonttemplate()
 	return hg;
 }
 
-HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
+BOOL selectfont(HWND w)
 {
-#if 0
-	OPENFILENAME of;
 	CHOOSEFONT cf;
 	LOGFONT lf;
 	DWORD err;
-	
+
+	// TODO: CF_INITTOLOGFONTSTRUCT
+	// TODO: CF_APPLY
+	// TODO: maybe CF_USESTYLE if needed to preserve users previous style selection?
+
 	ZeroMemory(&lf, sizeof(LOGFONT));
 	ZeroMemory(&cf, sizeof(CHOOSEFONT));
 	cf.lStructSize = sizeof(CHOOSEFONT);
 	cf.hwndOwner = w;
 	cf.lpLogFont = &lf;
-	cf.Flags = CF_SCREENFONTS | CF_EFFECTS | CF_NOVERTFONTS
-			| CF_ENABLEHOOK | CF_ENABLETEMPLATEHANDLE | CF_FORCEFONTEXIST;
-	cf.lpfnHook = fontproc;
-	cf.hInstance = (HINSTANCE)fonttemplate();
-	lf.lfQuality = ANTIALIASED_QUALITY;
-	cf.rgbColors = RGB(255,255,255);
-
-	// NOTE: The 'proper' way to access custom data from within the ChooseFont
-	//       dialog is to pass in a struct pointer in cf.lCustData, and then
-	//       in WM_INITDIALOG, store the CHOOSEFONT pointer agains the window
-	//       with SetWindowLong(). But we know we only have the one font dialog
-	//       ever, and we are waiting for it on our main thread. So we just
-	//       use global variables for our extra font parameters.
-	gAntialiased = TRUE;
-	gBackgroundColor = RGB(0,0,0);
-	gReadFromFile = FALSE;
-	
-	err = ChooseFont((LPCHOOSEFONT)&cf);
-	GlobalFree(cf.hInstance);
-	if (!err)
+	cf.Flags = CF_SCREENFONTS|CF_NOVERTFONTS|CF_FORCEFONTEXIST|CF_NOSCRIPTSEL;
+	if (! ChooseFont((LPCHOOSEFONT)&cf))
 	{
 		if ((err = CommDlgExtendedError()) != 0)
 		{
 			wsprintf(_msg, TEXT("No font: %d\n"), err);
 			MessageBox(NULL, _msg, TEXT("Error"), MB_ICONERROR | MB_OK);
 		}
-		return NULL;
+		return FALSE;
 	}
-
+	gFontInfo = lf;
+	// TODO: ditch gFaceName, use gFontInfo.lfFaceName instead
 	lstrcpy(gFaceName, lf.lfFaceName);
 	gPointSize = cf.iPointSize/10;
-	gForegroundColor = cf.rgbColors;
-	// NOTE: gAntialiased and gBackgroundColor have been set by fontproc().
-	if (gForegroundColorBrush) {
-		DeleteObject(gForegroundColorBrush);
-	}
-	gForegroundColorBrush = CreateSolidBrush(gForegroundColor);
-	if (gBackgroundColorBrush) {
-		DeleteObject(gBackgroundColorBrush);
-	}
-	gBackgroundColorBrush = CreateSolidBrush(gBackgroundColor);
 
-	// NOTE: ChooseFont() returns lfHeight in logical units, converted from
-	//       the point size selection in the dialog. But we need the point
-	//       size in 72 ppi (i.e. 36pt = 36 pixel), regardless of what the
-	//       DC logical units are. We don't have to convert; we get the point
-	//       size already from cf.iPointSize.
-	lf.lfHeight = gPointSize;
+	Log(TEXT("Selected: %1!s!  size: %2!d!\n"), gFaceName, gPointSize);
 
-	// NOTE: ChooseFont() overwrites lf.lfQuality with whatever it wants when
-	//       returning. So, we set it to what we need to render with.
-	lf.lfQuality = gAntialiased? ANTIALIASED_QUALITY : NONANTIALIASED_QUALITY;
+	return TRUE;
+#if 0
+	OPENFILENAME of;
 
+	// TODO: move this shit elsewhere.
 	*tc = cf.rgbColors;
 	*bc = gBackgroundColor;
 	if (gReadFromFile)
@@ -566,42 +431,6 @@ HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
 			fn[0] = TEXT('\0');
 		}
 	}
-	return CreateFontIndirect(&lf);
-#else
-
-	// TEMP: restore font selection in new ui. hardcode something for now.
-	LOGFONT lf;
-	lf.lfHeight = 36;
-	lf.lfWidth = 0;
-	lf.lfEscapement = 0;
-	lf.lfOrientation = 0;
-	lf.lfWeight = 400;
-	lf.lfItalic = 0;
-	lf.lfUnderline = 0;
-	lf.lfStrikeOut = 0;
-	lf.lfCharSet = 0;
-	lf.lfOutPrecision = 3;
-	lf.lfClipPrecision = 2;
-	lf.lfQuality = ANTIALIASED_QUALITY;
-	lf.lfPitchAndFamily = 34;
-	lstrcpy(lf.lfFaceName, TEXT("Carleton"));
-	lstrcpy(gFaceName, lf.lfFaceName);
-	gAntialiased = TRUE;
-	gForegroundColor = RGB(255,255,255);
-	gBackgroundColor = RGB(0,0,0);
-	*tc = gForegroundColor;
-	*bc = gBackgroundColor;
-	gReadFromFile = FALSE;
-	gPointSize = lf.lfHeight;
-	if (gForegroundColorBrush) {
-		DeleteObject(gForegroundColorBrush);
-	}
-	gForegroundColorBrush = CreateSolidBrush(gForegroundColor);
-	if (gBackgroundColorBrush) {
-		DeleteObject(gBackgroundColorBrush);
-	}
-	gBackgroundColorBrush = CreateSolidBrush(gBackgroundColor);
-	return CreateFontIndirect(&lf);
 #endif
 }
 
@@ -641,6 +470,27 @@ cleanup:
 	if (fh!=INVALID_HANDLE_VALUE) CloseHandle(fh);
 }
 
+void initdefaults(HWND wnd)
+{
+	HDC dc;
+	LOGFONT lf;
+
+	gPointSize = 24;
+	lstrcpy(gFaceName, TEXT("Arial"));
+	gAntialiased = TRUE;
+	gForegroundColor = RGB(255,255,255);
+	gBackgroundColor = RGB(0,0,0);
+	gReadFromFile = FALSE;
+
+	ZeroMemory(&lf, sizeof(lf));
+	dc = GetDC(wnd);
+	lf.lfHeight = -MulDiv(gPointSize, GetDeviceCaps(dc, LOGPIXELSY), 72);
+	ReleaseDC(wnd, dc);
+	lf.lfWeight = 400;
+	lstrcpy(lf.lfFaceName, gFaceName);
+	gFontInfo = lf;
+}
+
 int dofont(HWND parent)
 {
 	HDC screen, dc;
@@ -649,6 +499,7 @@ int dofont(HWND parent)
 	void *bmbits;
 	HBRUSH br;
 	COLORREF tc, bc;
+	LOGFONT lf;
 	HFONT tf;
 	TEXTMETRIC mx;
 	RECT rc, boxrc;
@@ -685,7 +536,20 @@ int dofont(HWND parent)
 	}
 	
 	charfile[0] = TEXT('\0');
-	tf = selectfont(parent, &tc, &bc, charfile);
+	tc = gForegroundColor;
+	bc = gBackgroundColor;
+
+	lf = gFontInfo;
+	// NOTE: ChooseFont() returns lfHeight in logical units, converted from
+	//       the point size selection in the dialog. But we need the point
+	//       size in 72 ppi (i.e. 36pt = 36 pixel), regardless of what the
+	//       DC logical units are. We don't have to convert; we get the point
+	//       size already from cf.iPointSize.
+	lf.lfHeight = gPointSize;
+	// NOTE: ChooseFont() overwrites lf.lfQuality with whatever it wants when
+	//       returning. So, we set it to what we need to render with.
+	lf.lfQuality = gAntialiased? ANTIALIASED_QUALITY : NONANTIALIASED_QUALITY;
+	tf = CreateFontIndirect(&lf);
 	if (!tf)
 	{
 		DeleteDC(dc);
@@ -866,109 +730,10 @@ void selectcomboitem(int id, int index)
 	SendMessage(combo, CB_SETCURSEL, index, 0);
 }
 
-int CALLBACK enumfontexproc(const LOGFONT *lf, const TEXTMETRIC *tm,
-	DWORD fonttype, LPARAM userdata)
+void fillcodepagecombo(int id)
 {
-	static int counter;
-	const ENUMLOGFONTEX *elf = (ENUMLOGFONTEX *)lf;
-
-	// if (fonttype==TRUETYPE_FONTTYPE) {
-	// 	NEWTEXTMETRIC *ntm = (NEWTEXTMETRIC *)tm;
-	// } else {
-	// }
-
-	Log(TEXT("Font %1!d!:\n"), counter++);
-	Log(TEXT("  ttf: %1!d!\n"), ((fonttype&TRUETYPE_FONTTYPE)==TRUETYPE_FONTTYPE));
-	Log(TEXT("  name: %1!s!\n"), lf->lfFaceName);
-	Log(TEXT("  full: %1!s!\n"), elf->elfFullName);
-	Log(TEXT("  style: %1!s!\n"), elf->elfStyle);
-	Log(TEXT("  script: %1!s!\n"), elf->elfScript);
-	Log(TEXT("  weight: %1!d!  italic: %2!d!\n"), lf->lfWeight, lf->lfItalic);
-
-	return TRUE;
-}
-
-void fillfontcombo(int id)
-{
-	static LPTSTR foo[] = {
-		TEXT("Benny"),
-		TEXT("Argh"),
-		TEXT("Karras"),
-		TEXT("Viktoria"),
-		TEXT("Garrett"),
-	};
-	HWND combo;
-	int i;
-	int count;
-	int index;
-
-	combo = gControlHandles[id];
-	count = sizeof(foo)/sizeof(foo[0]);
-	for (i=0; i<count; ++i) {
-		index = SendMessage(combo, CB_ADDSTRING, 0, (LPARAM)foo[i]);
-		if (index!=CB_ERR) {
-			SendMessage(combo, CB_SETITEMDATA, index, (LPARAM)i);
-		}
-	}
-
-	{
-		LOGFONT lf;
-		HDC dc;
-		LPARAM userdata = 0;
-
-		Log(TEXT("------------ FONTS ------------\n"));
-		ZeroMemory(&lf, sizeof(LOGFONT));
-		lf.lfCharSet = DEFAULT_CHARSET;
-		dc = GetDC(combo);
-		EnumFontFamiliesExW(dc, &lf, enumfontexproc, userdata, 0);
-		ReleaseDC(combo, dc);
-		Log(TEXT("\n"));
-	}
-}
-
-void measurefontitem(HWND parent, MEASUREITEMSTRUCT *ms)
-{
-	if (ms->itemID==-1) {
-		ms->itemWidth = 250;
-		ms->itemHeight = 20;
-	} else {
-		ms->itemWidth = 250;
-		ms->itemHeight = 50;
-	}
-}
-
-void drawfontitem(HWND parent, DRAWITEMSTRUCT *ds)
-{
-	DWORD data;
-	BOOL selected;
-	int fgsyscolor, bgsyscolor;
-	COLORREF oldfg, oldbg;
-
-	if (ds->itemID==-1)
-		return;
-
-	data = (DWORD)ds->itemData;
-
-	selected = (ds->itemState&ODS_SELECTED)==ODS_SELECTED;
-	fgsyscolor = (selected? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT);
-	bgsyscolor = (selected? COLOR_HIGHLIGHT : COLOR_WINDOW);
-
-    oldfg = SetTextColor(ds->hDC, GetSysColor(fgsyscolor));
-    oldbg = SetBkColor(ds->hDC, GetSysColor(bgsyscolor));
-
-    FillRect(ds->hDC, &ds->rcItem, GetSysColorBrush(bgsyscolor));
-	DrawText(ds->hDC, TEXT("Hello!"), -1, &ds->rcItem, DT_LEFT|DT_VCENTER|DT_SINGLELINE);
-
-    SetTextColor(ds->hDC, oldfg);
-    SetBkColor(ds->hDC, oldbg);
-
-	if (ds->itemState&ODS_FOCUS) {
-    	DrawFocusRect(ds->hDC, &ds->rcItem);
-	}
-}
-
-void fillsizecombo(int id)
-{
+	// TODO:
+#if 0
 	HWND combo;
 	WCHAR text[10];
 	int i;
@@ -984,6 +749,24 @@ void fillsizecombo(int id)
 			SendMessage(combo, CB_SETITEMDATA, index, (LPARAM)kFontSizes[i]);
 		}
 	}
+#endif
+}
+
+void setbuttontext(int id, LPTSTR text)
+{
+	HWND btn;
+
+	btn = gControlHandles[id];
+	SendMessage(btn, WM_SETTEXT, 0, (LPARAM)text);
+}
+
+void fontselectionchanged(HWND wnd) {
+	TCHAR text[LF_FACESIZE+10];
+
+	wsprintf(text, TEXT("%s %d"), gFontInfo.lfFaceName, gPointSize);
+	setbuttontext(idFontButton, text);
+	dofont(wnd);
+	InvalidateRect(wnd, NULL, FALSE);
 }
 
 HWND createpanel(int id, HWND parent, HINSTANCE inst)
@@ -1117,43 +900,14 @@ HWND createmainwindow(HINSTANCE inst)
 	if (!child)
 		goto error;
 
-	// First row:
-	//
-	// - Font label and combo
+	// - Font button
 	child = createlabel(TEXT("&Font:"), idFontLabel, wnd, inst);
 	if (!child)
 		goto error;
-	child = createcombo(TEXT("A Very Very Very Longish Font Name mmm"), 200, idFontCombo, wnd, inst,
-		CBS_HASSTRINGS|CBS_SORT|CBS_OWNERDRAWFIXED);
+	child = createbutton(TEXT("Font name goes here"), idFontButton, wnd, inst, 0);
 	if (!child)
 		goto error;
 
-	// - Style label and combo
-	child = createlabel(TEXT("St&yle:"), idStyleLabel, wnd, inst);
-	if (!child)
-		goto error;
-	child = createcombo(TEXT("Regularity mmm"), 200, idStyleCombo, wnd, inst, 0);
-	if (!child)
-		goto error;
-
-	// - Size label and combo
-	child = createlabel(TEXT("&Size:"), idSizeLabel, wnd, inst);
-	if (!child)
-		goto error;
-	child = createcombo(TEXT("9999 mmm"), 200, idSizeCombo, wnd, inst, 0);
-	if (!child)
-		goto error;
-
-	// - Codepage label and combo
-	child = createlabel(TEXT("Code&page:"), idCodepageLabel, wnd, inst);
-	if (!child)
-		goto error;
-	child = createcombo(TEXT("12345 (Codepage Name) mmm"), 200, idCodepageCombo, wnd, inst, 0);
-	if (!child)
-		goto error;
-
-	// Second row:
-	//
 	// - Foreground label and button
 	child = createlabel(TEXT("Fore&ground:"), idFgColorLabel, wnd, inst);
 	if (!child)
@@ -1175,18 +929,24 @@ HWND createmainwindow(HINSTANCE inst)
 	if (!child)
 		goto error;
 
+	// - Codepage label and combo
+	child = createlabel(TEXT("Code&page:"), idCodepageLabel, wnd, inst);
+	if (!child)
+		goto error;
+	child = createcombo(TEXT("12345 (Codepage Name) mmm"), 200, idCodepageCombo, wnd, inst, 0);
+	if (!child)
+		goto error;
+
 	// - Save button
 	child = createbutton(TEXT("Save &As..."), idSaveAsButton, wnd, inst, BS_DEFPUSHBUTTON|BS_TEXT);
 	if (!child)
 		goto error;
 
-	// TODO ...
-	// remove CBS_HASSTRINGS, add CBS_OWNERDRAWFIXED, maybe CBS_SORT?
+	// TODO: codepage combo
+	// fillsizecombo(idSizeCombo);
+	// selectcomboitem(idSizeCombo, findcomboitembydata(idSizeCombo, kDefaultFontSize));
 
-	fillfontcombo(idFontCombo);
-
-	fillsizecombo(idSizeCombo);
-	selectcomboitem(idSizeCombo, findcomboitembydata(idSizeCombo, kDefaultFontSize));
+	fontselectionchanged(wnd);
 
 	success = TRUE;
 	goto cleanup;
@@ -1216,15 +976,15 @@ void layoutmainwindow(HWND wnd)
 	GetClientRect(wnd, &clientRect);
 	maxH = 0;
 
-	// First row
-	for (id = idFontLabel; id<=idCodepageCombo; ++id) {
+	// Layout all controls in a row
+	for (id = idFontLabel; id<=idSaveAsButton; ++id) {
 		child = gControlHandles[id];
 		GetWindowRect(child, &rc);
 		maxH = max(maxH, RectHeight(rc));
 	}
 	cx = cy = margin;
 	maxY = cy;
-	for (id = idFontLabel; id<=idCodepageCombo; ++id) {
+	for (id = idFontLabel; id<=idSaveAsButton; ++id) {
 		child = gControlHandles[id];
 		GetWindowRect(child, &rc);
 		MoveWindow(child,
@@ -1234,34 +994,6 @@ void layoutmainwindow(HWND wnd)
 		cx += RectWidth(rc)+margin;
 		maxY = max(maxY, cy+RectHeight(rc));
 	}
-
-	// Second row
-	for (id = idFgColorLabel; id<=idSaveAsButton; ++id) {
-		child = gControlHandles[id];
-		GetWindowRect(child, &rc);
-		maxH = max(maxH, RectHeight(rc));
-	}
-	cx = margin;
-	cy = maxY+margin;
-	maxY = cy;
-	for (id = idFgColorLabel; id<=idAntialiasCheckbox; ++id) {
-		child = gControlHandles[id];
-		GetWindowRect(child, &rc);
-		MoveWindow(child,
-			cx, cy+(maxH-RectHeight(rc))/2,
-			RectWidth(rc), RectHeight(rc), TRUE);
-		ShowWindow(child, SW_SHOWNOACTIVATE);
-		cx += RectWidth(rc)+margin;
-		maxY = max(maxY, cy+RectHeight(rc));
-	}
-	// Save button (right-justified)
-	child = gControlHandles[idSaveAsButton];
-	GetWindowRect(child, &rc);
-	MoveWindow(child,
-		RectWidth(clientRect)-RectWidth(rc)-margin, cy+(maxH-RectHeight(rc))/2,
-		RectWidth(rc), RectHeight(rc), TRUE);
-	ShowWindow(child, SW_SHOWNOACTIVATE);
-	maxY = max(maxY, cy+RectHeight(rc));
 
 	// Panel
 	child = gControlHandles[idPanel];
@@ -1273,7 +1005,7 @@ void drawpanel(HWND wnd, DRAWITEMSTRUCT *ds) {
 	FillRect(ds->hDC, &ds->rcItem, GetSysColorBrush(COLOR_3DFACE));
 }
 
-void drawcolorbutton(HWND wnd, DRAWITEMSTRUCT *ds) {
+void drawcolorbutton(HWND wnd, DRAWITEMSTRUCT *ds, COLORREF color) {
 	HWND btn;
 	LRESULT state;
 	UINT frameState;
@@ -1285,11 +1017,10 @@ void drawcolorbutton(HWND wnd, DRAWITEMSTRUCT *ds) {
 	if (state&BST_PUSHED) frameState |= DFCS_PUSHED;
 	DrawFrameControl(ds->hDC, &ds->rcItem, DFC_BUTTON, frameState);
 	if (state&BST_FOCUS) {
-		Log(TEXT("Has focus\n"));
 		DrawFocusRect(ds->hDC, &ds->rcItem);
 	}
 	InflateRect(&ds->rcItem, -1, -1);
-	br = CreateSolidBrush(RGB(255,128,0));
+	br = CreateSolidBrush(color);
 	FillRect(ds->hDC, &ds->rcItem, br);
 	DeleteObject(br);
 }
@@ -1318,11 +1049,13 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 	static BOOL first = FALSE;
 	HDC dc;
 	PAINTSTRUCT ps;
+	WORD notification, id;
 
 	switch (msg)
 	{
 	case WM_CREATE:
-#if 1 // temporarily disable font selection
+		initdefaults(wnd);
+#if 0 // temporarily disable font selection
 		if (dofont(wnd) == 0)
 		{
 			SetWindowPos(wnd, HWND_TOP, 0,0, gWidth, gHeight, SWP_NOMOVE | SWP_NOZORDER);
@@ -1344,6 +1077,7 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 #endif
 		InvalidateRect(wnd, NULL, FALSE);
 		layoutmainwindow(wnd);
+		fontselectionchanged(wnd);
 		break;
 	case WM_SIZE:
 		InvalidateRect(wnd, NULL, FALSE);
@@ -1366,53 +1100,40 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 			gBitmap = 0;
 			gBitmapBits = NULL;
 		}
-		if (gForegroundColorBrush) {
-			DeleteObject(gForegroundColorBrush);
-		}
-		if (gBackgroundColorBrush) {
-			DeleteObject(gBackgroundColorBrush);
-		}
 		DestroyWindow(wnd);
 		return TRUE;
 	case WM_DESTROY:
 		PostQuitMessage(0);
 		return TRUE;
-	case WM_MEASUREITEM:
-		switch ((int)wp) {
-		case idFontCombo:
-			measurefontitem(wnd, (MEASUREITEMSTRUCT *)lp);
+	case WM_COMMAND:
+		notification = HIWORD(wp);
+		id = LOWORD(wp);
+		switch (notification) {
+		case BN_CLICKED:
+			switch (id) {
+			case idFontButton:
+				// TODO: handle redraw/button text update when selectfont returns TRUE
+				if (selectfont(wnd)) {
+					fontselectionchanged(wnd);
+				}
+				break;
+			}
 			break;
 		}
 		break;
-
 	case WM_DRAWITEM:
 		switch ((int)wp) {
 		case idPanel:
 			drawpanel(wnd, (DRAWITEMSTRUCT *)lp);
 			break;
-		case idFontCombo:
-			drawfontitem(wnd, (DRAWITEMSTRUCT *)lp);
-			break;
 		case idFgColorButton:
+			 drawcolorbutton(wnd, (DRAWITEMSTRUCT *)lp, gForegroundColor);
+			break;
 		case idBgColorButton:
-			// TODO: just handling WM_DRAWITEM isnt enough for an ownerdraw button to _react_ like a button... we dont seem to get push state. so what to do?
-			 drawcolorbutton(wnd, (DRAWITEMSTRUCT *)lp);
+			 drawcolorbutton(wnd, (DRAWITEMSTRUCT *)lp, gBackgroundColor);
 			break;
 		}
 		break;
-#if 0
-	case WM_CTLCOLORBTN:
-		// TODO: was seeing if maybe gdi was nice enough to use this for drawing an nordinary button, but no.
-		switch(GetDlgCtrlID((HWND)lp)) {
-		case idFgColorButton:
-		case idBgColorButton:
-		case idSaveAsButton:
-			return (LONG)gForegroundColorBrush;
-		default:
-			return (LONG)GetSysColorBrush(COLOR_3DFACE);
-		}
-		break;
-#endif
 	default:
 		return DefWindowProc(wnd, msg, wp, lp);
 	}
