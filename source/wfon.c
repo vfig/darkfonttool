@@ -25,6 +25,7 @@
 #define WINVER 0x0400
 #define _WIN32_IE 0x0400
 #include <windows.h>
+#include <commctrl.h>
 #include <commdlg.h>
 #include <dlgs.h>
 
@@ -87,6 +88,8 @@ HBITMAP gBitmap;
 BITMAPINFO gBitmapInfo;
 void *gBitmapBits;
 int gWidth, gHeight;
+HBRUSH gForegroundColorBrush;
+HBRUSH gBackgroundColorBrush;
 
 LONG WINAPI MainWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
@@ -119,7 +122,13 @@ __declspec(noreturn) void FatalError(const TCHAR *format, ...)
 	ExitProcess(1);
 }
 
+static int RectWidth(RECT rc) {
+	return rc.right-rc.left;
+}
 
+static int RectHeight(RECT rc) {
+	return rc.bottom-rc.top;
+}
 
 #define SWAPCHAR(x)	((WCHAR) ( (((WCHAR)(x)&(WCHAR)0x00FFU) << 8) | \
 					(((WCHAR)(x)&(WCHAR)0xFF00U) >> 8) ))
@@ -480,6 +489,14 @@ HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
 	gPointSize = cf.iPointSize/10;
 	gForegroundColor = cf.rgbColors;
 	// NOTE: gAntialiased and gBackgroundColor have been set by fontproc().
+	if (gForegroundColorBrush) {
+		DeleteObject(gForegroundColorBrush);
+	}
+	gForegroundColorBrush = CreateSolidBrush(gForegroundColor);
+	if (gBackgroundColorBrush) {
+		DeleteObject(gBackgroundColorBrush);
+	}
+	gBackgroundColorBrush = CreateSolidBrush(gBackgroundColor);
 
 	// NOTE: ChooseFont() returns lfHeight in logical units, converted from
 	//       the point size selection in the dialog. But we need the point
@@ -731,11 +748,115 @@ int dofont(HWND parent)
 	return 0;
 }
 
-int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int sw)
+enum {
+	idPanel = 1,
+
+	// First row, left to right:
+	idFontLabel,
+	idFontCombo,
+	idStyleLabel,
+	idStyleCombo,
+	idSizeLabel,
+	idSizeCombo,
+	idCodepageLabel,
+	idCodepageCombo,
+
+	// Second row, left to right:
+	idFgColorLabel,
+	idFgColorButton,
+	idBgColorLabel,
+	idBgColorButton,
+	idAntialiasCheckbox,
+	idSaveAsButton,
+};
+
+HWND createpanel(int id, HWND parent, HINSTANCE inst)
 {
-	HWND wnd;
-	MSG msg;
+	return CreateWindow(WC_STATIC, TEXT(""),
+		SS_OWNERDRAW|WS_CHILD|WS_OVERLAPPED,
+		0, 0, 0, 0,
+		parent, (HMENU)id, inst, NULL);
+}
+
+HWND createlabel(LPTSTR text, int id, HWND parent, HINSTANCE inst)
+{
+	RECT rc;
+	HDC dc;
+
+	rc.left = rc.right = 0;
+	rc.top = rc.bottom = 0;
+	dc = GetDC(parent);
+	DrawText(dc, text, -1, &rc, DT_CALCRECT|DT_LEFT|DT_SINGLELINE);
+	ReleaseDC(parent, dc);
+	return CreateWindow(WC_STATIC, text,
+		SS_SIMPLE|SS_NOTIFY|WS_CHILD|WS_OVERLAPPED,
+		rc.left, rc.top, RectWidth(rc), RectHeight(rc),
+		parent, (HMENU)id, inst, NULL);
+}
+
+HWND createbutton(LPTSTR text, int id, HWND parent, HINSTANCE inst, DWORD extraStyle)
+{
+	RECT rc;
+	HDC dc;
+	int paddingX, paddingY;
+
+	rc.left = rc.right = 0;
+	rc.top = rc.bottom = 0;
+	dc = GetDC(parent);
+	DrawText(dc, text, -1, &rc, DT_CALCRECT|DT_LEFT|DT_SINGLELINE);
+	paddingX = 12 * GetDeviceCaps(dc, LOGPIXELSX) / 96;
+	paddingY = 6 * GetDeviceCaps(dc, LOGPIXELSX) / 96;
+	ReleaseDC(parent, dc);
+	return CreateWindow(WC_BUTTON, text,
+		extraStyle|WS_CHILD|WS_TABSTOP|WS_OVERLAPPED,
+		rc.left, rc.top, RectWidth(rc)+paddingX, RectHeight(rc)+paddingY,
+		parent, (HMENU)id, inst, NULL);
+}
+
+HWND createcheckbox(LPTSTR text, int id, HWND parent, HINSTANCE inst)
+{
+	RECT rc;
+	HDC dc;
+	int boxWidth, boxHeight;
+
+
+	rc.left = rc.right = 0;
+	rc.top = rc.bottom = 0;
+	dc = GetDC(parent);
+	DrawText(dc, text, -1, &rc, DT_CALCRECT|DT_LEFT|DT_SINGLELINE);
+	boxWidth = 20 * GetDeviceCaps(dc, LOGPIXELSX) / 96;
+	boxHeight = 12 * GetDeviceCaps(dc, LOGPIXELSY) / 96;
+	ReleaseDC(parent, dc);
+	return CreateWindow(WC_BUTTON, text,
+		BS_CHECKBOX|WS_CHILD|WS_TABSTOP|WS_OVERLAPPED,
+		rc.left, rc.top, RectWidth(rc)+boxWidth, max(RectHeight(rc), boxHeight),
+		parent, (HMENU)id, inst, NULL);
+}
+
+HWND createcombo(LPTSTR text, int id, HWND parent, HINSTANCE inst, DWORD extraStyle)
+{
+	RECT rc;
+	HDC dc;
+
+	rc.left = rc.right = 0;
+	rc.top = rc.bottom = 0;
+	dc = GetDC(parent);
+	DrawText(dc, text, -1, &rc, DT_CALCRECT|DT_LEFT|DT_SINGLELINE);
+	ReleaseDC(parent, dc);
+	return CreateWindow(WC_COMBOBOX, TEXT(""),
+		CBS_AUTOHSCROLL|CBS_DROPDOWN|CBS_HASSTRINGS|extraStyle|WS_CHILD|WS_TABSTOP|WS_OVERLAPPED,
+		rc.left, rc.top, RectWidth(rc), RectHeight(rc),
+		parent, (HMENU)id, inst, NULL);
+}
+
+HWND createmainwindow(HINSTANCE inst)
+{
+	HWND wnd = 0;
+	HDC dc = 0;
+	HWND child;
 	WNDCLASS wc;
+	int margin = 10;
+	BOOL success;
 
 	wc.style = 0;
 	wc.lpfnWndProc = (WNDPROC)MainWndProc;
@@ -749,10 +870,199 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int sw)
 	wc.lpszClassName = szAppName;
 	
 	if (!RegisterClass(&wc))
-		return FALSE;
+		goto error;
 	wnd = CreateWindow(szAppName, szAppName, 
-			(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME) | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 
+			WS_OVERLAPPEDWINDOW | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
 			CW_USEDEFAULT, CW_USEDEFAULT, 640, 480, NULL, NULL, inst, NULL); 
+	if (!wnd)
+		goto error;
+	dc = GetDC(wnd);
+
+	// NOTE: We create all our child windows at 0,0 and will reposition/resize
+	//       them later when we get WM_SIZE/WM_SETWINDOWPOS messages.
+
+	// Panel for child controls
+
+	child = createpanel(idPanel, wnd, inst);
+	if (!child)
+		goto error;
+
+	// First row:
+	//
+	// - Font label and combo
+	child = createlabel(TEXT("&Font:"), idFontLabel, wnd, inst);
+	if (!child)
+		goto error;
+	child = createcombo(TEXT("A Very Very Very Longish Font Name mmm"), idFontCombo, wnd, inst, 0);
+	if (!child)
+		goto error;
+
+	// - Style label and combo
+	child = createlabel(TEXT("St&yle:"), idStyleLabel, wnd, inst);
+	if (!child)
+		goto error;
+	child = createcombo(TEXT("Regularity mmm"), idStyleCombo, wnd, inst, 0);
+	if (!child)
+		goto error;
+
+	// - Size label and combo
+	child = createlabel(TEXT("&Size:"), idSizeLabel, wnd, inst);
+	if (!child)
+		goto error;
+	child = createcombo(TEXT("9999 mmm"), idSizeCombo, wnd, inst, 0);
+	if (!child)
+		goto error;
+
+	// - Codepage label and combo
+	child = createlabel(TEXT("Code&page:"), idCodepageLabel, wnd, inst);
+	if (!child)
+		goto error;
+	child = createcombo(TEXT("12345 (Codepage Name) mmm"), idCodepageCombo, wnd, inst, 0);
+	if (!child)
+		goto error;
+
+	// Second row:
+	//
+	// - Foreground label and button
+	child = createlabel(TEXT("Fore&ground:"), idFgColorLabel, wnd, inst);
+	if (!child)
+		goto error;
+	child = createbutton(TEXT("Color"), idFgColorButton, wnd, inst, BS_OWNERDRAW);
+	if (!child)
+		goto error;
+
+	// - Background label and button
+	child = createlabel(TEXT("Ba&ckground:"), idBgColorLabel, wnd, inst);
+	if (!child)
+		goto error;
+	child = createbutton(TEXT("Color"), idBgColorButton, wnd, inst, BS_OWNERDRAW);
+	if (!child)
+		goto error;
+
+	// - Antialias checkbox
+	child = createcheckbox(TEXT("An&ti-Alias"), idAntialiasCheckbox, wnd, inst);
+	if (!child)
+		goto error;
+
+	// - Save button
+	child = createbutton(TEXT("Save &As..."), idSaveAsButton, wnd, inst, BS_DEFPUSHBUTTON|BS_TEXT);
+	if (!child)
+		goto error;
+
+	// TODO ...
+	// remove CBS_HASSTRINGS, add CBS_OWNERDRAWFIXED, maybe CBS_SORT?
+
+	success = TRUE;
+	goto cleanup;
+
+error:
+	success = FALSE;
+	goto cleanup;
+
+cleanup:
+	if (dc) ReleaseDC(wnd, dc);
+	if (!success) {
+		DestroyWindow(wnd);
+		wnd = 0;
+	}
+
+	return wnd;
+}
+
+void layoutmainwindow(HWND wnd)
+{
+	HWND child;
+	RECT rc, clientRect;
+	int margin = 10;
+	int cx, cy, maxH, maxY;
+	int id;
+
+	GetClientRect(wnd, &clientRect);
+	maxH = 0;
+
+	// First row
+	for (id = idFontLabel; id<=idCodepageCombo; ++id) {
+		child = GetDlgItem(wnd, id);
+		GetWindowRect(child, &rc);
+		maxH = max(maxH, RectHeight(rc));
+	}
+	cx = cy = margin;
+	maxY = cy;
+	for (id = idFontLabel; id<=idCodepageCombo; ++id) {
+		child = GetDlgItem(wnd, id);
+		GetWindowRect(child, &rc);
+		MoveWindow(child,
+			cx, cy+(maxH-RectHeight(rc))/2,
+			RectWidth(rc), RectHeight(rc), TRUE);
+		ShowWindow(child, SW_SHOWNOACTIVATE);
+		cx += RectWidth(rc)+margin;
+		maxY = max(maxY, cy+RectHeight(rc));
+	}
+
+	// Second row
+	for (id = idFgColorLabel; id<=idSaveAsButton; ++id) {
+		child = GetDlgItem(wnd, id);
+		GetWindowRect(child, &rc);
+		maxH = max(maxH, RectHeight(rc));
+	}
+	cx = margin;
+	cy = maxY+margin;
+	maxY = cy;
+	for (id = idFgColorLabel; id<=idAntialiasCheckbox; ++id) {
+		child = GetDlgItem(wnd, id);
+		GetWindowRect(child, &rc);
+		MoveWindow(child,
+			cx, cy+(maxH-RectHeight(rc))/2,
+			RectWidth(rc), RectHeight(rc), TRUE);
+		ShowWindow(child, SW_SHOWNOACTIVATE);
+		cx += RectWidth(rc)+margin;
+		maxY = max(maxY, cy+RectHeight(rc));
+	}
+	// Save button (right-justified)
+	child = GetDlgItem(wnd, idSaveAsButton);
+	GetWindowRect(child, &rc);
+	MoveWindow(child,
+		RectWidth(clientRect)-RectWidth(rc)-margin, cy+(maxH-RectHeight(rc))/2,
+		RectWidth(rc), RectHeight(rc), TRUE);
+	ShowWindow(child, SW_SHOWNOACTIVATE);
+	maxY = max(maxY, cy+RectHeight(rc));
+
+	// Panel
+	child = GetDlgItem(wnd, idPanel);
+	MoveWindow(child, 0, 0, RectWidth(clientRect), maxY+margin, TRUE);
+	ShowWindow(child, SW_SHOWNOACTIVATE);
+}
+
+void drawpanel(HWND wnd, DRAWITEMSTRUCT *ds) {
+	FillRect(ds->hDC, &ds->rcItem, GetSysColorBrush(COLOR_3DFACE));
+}
+
+void drawcolorbutton(HWND wnd, DRAWITEMSTRUCT *ds) {
+	HWND btn;
+	LRESULT state;
+	UINT frameState;
+	HBRUSH br;
+
+	btn = GetDlgItem(wnd, ds->itemID);
+	state = SendMessage(btn, BM_GETSTATE, 0, 0);
+	frameState = DFCS_BUTTONPUSH|DFCS_ADJUSTRECT;
+	if (state&BST_PUSHED) frameState |= DFCS_PUSHED;
+	DrawFrameControl(ds->hDC, &ds->rcItem, DFC_BUTTON, frameState);
+	if (state&BST_FOCUS) {
+		Log(TEXT("Has focus\n"));
+		DrawFocusRect(ds->hDC, &ds->rcItem);
+	}
+	InflateRect(&ds->rcItem, -1, -1);
+	br = CreateSolidBrush(RGB(255,128,0));
+	FillRect(ds->hDC, &ds->rcItem, br);
+	DeleteObject(br);
+}
+
+int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int sw)
+{
+	HWND wnd;
+	MSG msg;
+	wnd = createmainwindow(inst);
 	if (!wnd)
 		return FALSE;
 	ShowWindow(wnd, SW_SHOWDEFAULT);
@@ -776,6 +1086,8 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 	switch (msg)
 	{
 	case WM_CREATE:
+		Log(TEXT("WM_CREATE\n"));
+#if 1 // temporarily disable font selection
 		if (dofont(wnd) == 0)
 		{
 			SetWindowPos(wnd, HWND_TOP, 0,0, gWidth, gHeight, SWP_NOMOVE | SWP_NOZORDER);
@@ -784,16 +1096,25 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		{
 			DestroyWindow(wnd);
 		}
+#endif
 		return TRUE;
 	case WM_WINDOWPOSCHANGED:
+		Log(TEXT("WM_WINDOWPOSCHANGED\n"));
+#if 0
+		// TODO: do this on save.
 		if (!first && ((LPWINDOWPOS)lp)->flags & SWP_SHOWWINDOW)
 		{
 			first = TRUE;
-			writebmp(wnd, gBitmap, &gBitmapInfo.bmiHeader, gBitmapBits);
+			//writebmp(wnd, gBitmap, &gBitmapInfo.bmiHeader, gBitmapBits);
 		}
+#endif
+		InvalidateRect(wnd, NULL, FALSE);
+		layoutmainwindow(wnd);
 		break;
 	case WM_SIZE:
+		Log(TEXT("WM_SIZE\n"));
 		InvalidateRect(wnd, NULL, FALSE);
+		layoutmainwindow(wnd);
 		break;
 	case WM_PAINT:
 		dc = BeginPaint(wnd, &ps);
@@ -812,11 +1133,39 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 			gBitmap = 0;
 			gBitmapBits = NULL;
 		}
+		if (gForegroundColorBrush) {
+			DeleteObject(gForegroundColorBrush);
+		}
+		if (gBackgroundColorBrush) {
+			DeleteObject(gBackgroundColorBrush);
+		}
 		DestroyWindow(wnd);
 		return TRUE;
 	case WM_DESTROY:
 		PostQuitMessage(0);
 		return TRUE;
+	case WM_DRAWITEM:
+		switch ((int)wp) {
+		case idPanel:
+			drawpanel(wnd, (DRAWITEMSTRUCT *)lp);
+			break;
+		case idFgColorButton:
+		case idBgColorButton:
+			xxxxx here: just handling WM_DRAWITEM isnt enough for an ownerdraw button to _react_ like a button... we dont seem to get push state. so what to do?
+			 drawcolorbutton(wnd, (DRAWITEMSTRUCT *)lp);
+			break;
+		}
+	case WM_CTLCOLORBTN:
+		xxxxx here: was seeing if maybe gdi was nice enough to use this for drawing an nordinary button, but no.
+		switch(GetDlgCtrlID((HWND)lp)) {
+		case idFgColorButton:
+		case idBgColorButton:
+		case idSaveAsButton:
+			return (LONG)gForegroundColorBrush;
+		default:
+			return (LONG)GetSysColorBrush(COLOR_3DFACE);
+		}
+		break;
 	default:
 		return DefWindowProc(wnd, msg, wp, lp);
 	}
