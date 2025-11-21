@@ -98,7 +98,6 @@ int gWidth, gHeight;
 HBRUSH gForegroundColorBrush;
 HBRUSH gBackgroundColorBrush;
 
-
 enum {
 	idPanel = 1,
 
@@ -819,40 +818,18 @@ int dofont(HWND parent)
 	return 0;
 }
 
-void fillsizecombo(int id)
-{
-	HWND combo;
-	WCHAR text[10];
-	int i;
-	int count;
-	int index;
-
-	combo = gControlHandles[id];
-	count = sizeof(kFontSizes)/sizeof(kFontSizes[0]);
-	for (i=0; i<count; ++i) {
-		wsprintf(text, TEXT("%d"), kFontSizes[i]);
-		index = SendMessage(combo, CB_ADDSTRING, 0, (LPARAM)text);
-		if (index!=CB_ERR) {
-			SendMessage(combo, CB_SETITEMDATA, index, (LPARAM)kFontSizes[i]);
-		}
-	}
-}
-
 int findcomboitembydata(int id, DWORD itemdata)
 {
 	HWND combo;
 	int i, count;
-	union {
-		int result;
-		DWORD data;
-	} both;
+	DWORD data;
 
 	combo = gControlHandles[id];
 	count = SendMessage(combo, CB_GETCOUNT, 0, 0);
 	for (i=0; i<count; ++i) {
-		both.result = SendMessage(combo, CB_GETITEMDATA, i, 0);
-		if (both.result==CB_ERR) return -1;
-		if (both.data==itemdata) return i;
+		data = (DWORD)SendMessage(combo, CB_GETITEMDATA, i, 0);
+		if (data==(DWORD)CB_ERR) return -1;
+		if (data==itemdata) return i;
 	}
 	return -1;
 }
@@ -870,12 +847,107 @@ int findcomboitembytext(int id, LPTSTR text)
 		return index;
 }
 
+DWORD getcomboitemdata(int id, int index)
+{
+	HWND combo;
+	DWORD data;
+
+	combo = gControlHandles[id];
+	data = (DWORD)SendMessage(combo, CB_GETITEMDATA, index, 0);
+	if (data==(DWORD)CB_ERR) return 0;
+	return data;
+}
+
 void selectcomboitem(int id, int index)
 {
 	HWND combo;
 
 	combo = gControlHandles[id];
 	SendMessage(combo, CB_SETCURSEL, index, 0);
+}
+
+void fillfontcombo(int id)
+{
+	static LPTSTR foo[] = {
+		TEXT("Benny"),
+		TEXT("Argh"),
+		TEXT("Karras"),
+		TEXT("Viktoria"),
+		TEXT("Garrett"),
+	};
+	HWND combo;
+	int i;
+	int count;
+	int index;
+
+	combo = gControlHandles[id];
+	count = sizeof(foo)/sizeof(foo[0]);
+	for (i=0; i<count; ++i) {
+		index = SendMessage(combo, CB_ADDSTRING, 0, (LPARAM)foo[i]);
+		if (index!=CB_ERR) {
+			SendMessage(combo, CB_SETITEMDATA, index, (LPARAM)i);
+		}
+	}
+}
+
+void measurefontitem(HWND parent, MEASUREITEMSTRUCT *ms)
+{
+	if (ms->itemID==-1) {
+		ms->itemWidth = 250;
+		ms->itemHeight = 20;
+	} else {
+		ms->itemWidth = 250;
+		ms->itemHeight = 50;
+	}
+}
+
+void drawfontitem(HWND parent, DRAWITEMSTRUCT *ds)
+{
+	DWORD data;
+	BOOL selected;
+	int fgsyscolor, bgsyscolor;
+	COLORREF oldfg, oldbg;
+
+	if (ds->itemID==-1)
+		return;
+
+	data = (DWORD)ds->itemData;
+
+	selected = (ds->itemState&ODS_SELECTED)==ODS_SELECTED;
+	fgsyscolor = (selected? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT);
+	bgsyscolor = (selected? COLOR_HIGHLIGHT : COLOR_WINDOW);
+
+    oldfg = SetTextColor(ds->hDC, GetSysColor(fgsyscolor));
+    oldbg = SetBkColor(ds->hDC, GetSysColor(bgsyscolor));
+
+    FillRect(ds->hDC, &ds->rcItem, GetSysColorBrush(bgsyscolor));
+	DrawText(ds->hDC, TEXT("Hello!"), -1, &ds->rcItem, DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+
+    SetTextColor(ds->hDC, oldfg);
+    SetBkColor(ds->hDC, oldbg);
+
+	if (ds->itemState&ODS_FOCUS) {
+    	DrawFocusRect(ds->hDC, &ds->rcItem);
+	}
+}
+
+void fillsizecombo(int id)
+{
+	HWND combo;
+	WCHAR text[10];
+	int i;
+	int count;
+	int index;
+
+	combo = gControlHandles[id];
+	count = sizeof(kFontSizes)/sizeof(kFontSizes[0]);
+	for (i=0; i<count; ++i) {
+		wsprintf(text, TEXT("%d"), kFontSizes[i]);
+		index = SendMessage(combo, CB_ADDSTRING, 0, (LPARAM)text);
+		if (index!=CB_ERR) {
+			SendMessage(combo, CB_SETITEMDATA, index, (LPARAM)kFontSizes[i]);
+		}
+	}
 }
 
 HWND createpanel(int id, HWND parent, HINSTANCE inst)
@@ -1015,7 +1087,8 @@ HWND createmainwindow(HINSTANCE inst)
 	child = createlabel(TEXT("&Font:"), idFontLabel, wnd, inst);
 	if (!child)
 		goto error;
-	child = createcombo(TEXT("A Very Very Very Longish Font Name mmm"), 200, idFontCombo, wnd, inst, 0);
+	child = createcombo(TEXT("A Very Very Very Longish Font Name mmm"), 200, idFontCombo, wnd, inst,
+		CBS_HASSTRINGS|CBS_SORT|CBS_OWNERDRAWFIXED);
 	if (!child)
 		goto error;
 
@@ -1034,9 +1107,6 @@ HWND createmainwindow(HINSTANCE inst)
 	child = createcombo(TEXT("9999 mmm"), 200, idSizeCombo, wnd, inst, 0);
 	if (!child)
 		goto error;
-	fillsizecombo(idSizeCombo);
-	selectcomboitem(idSizeCombo, findcomboitembydata(idSizeCombo, kDefaultFontSize));
-
 
 	// - Codepage label and combo
 	child = createlabel(TEXT("Code&page:"), idCodepageLabel, wnd, inst);
@@ -1076,6 +1146,11 @@ HWND createmainwindow(HINSTANCE inst)
 
 	// TODO ...
 	// remove CBS_HASSTRINGS, add CBS_OWNERDRAWFIXED, maybe CBS_SORT?
+
+	fillfontcombo(idFontCombo);
+
+	fillsizecombo(idSizeCombo);
+	selectcomboitem(idSizeCombo, findcomboitembydata(idSizeCombo, kDefaultFontSize));
 
 	success = TRUE;
 	goto cleanup;
@@ -1211,7 +1286,6 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 	switch (msg)
 	{
 	case WM_CREATE:
-		Log(TEXT("WM_CREATE\n"));
 #if 1 // temporarily disable font selection
 		if (dofont(wnd) == 0)
 		{
@@ -1224,7 +1298,6 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 #endif
 		return TRUE;
 	case WM_WINDOWPOSCHANGED:
-		Log(TEXT("WM_WINDOWPOSCHANGED\n"));
 #if 0
 		// TODO: do this on save.
 		if (!first && ((LPWINDOWPOS)lp)->flags & SWP_SHOWWINDOW)
@@ -1237,7 +1310,6 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		layoutmainwindow(wnd);
 		break;
 	case WM_SIZE:
-		Log(TEXT("WM_SIZE\n"));
 		InvalidateRect(wnd, NULL, FALSE);
 		layoutmainwindow(wnd);
 		break;
@@ -1269,10 +1341,21 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 	case WM_DESTROY:
 		PostQuitMessage(0);
 		return TRUE;
+	case WM_MEASUREITEM:
+		switch ((int)wp) {
+		case idFontCombo:
+			measurefontitem(wnd, (MEASUREITEMSTRUCT *)lp);
+			break;
+		}
+		break;
+
 	case WM_DRAWITEM:
 		switch ((int)wp) {
 		case idPanel:
 			drawpanel(wnd, (DRAWITEMSTRUCT *)lp);
+			break;
+		case idFontCombo:
+			drawfontitem(wnd, (DRAWITEMSTRUCT *)lp);
 			break;
 		case idFgColorButton:
 		case idBgColorButton:
@@ -1280,6 +1363,7 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 			 drawcolorbutton(wnd, (DRAWITEMSTRUCT *)lp);
 			break;
 		}
+		break;
 #if 0
 	case WM_CTLCOLORBTN:
 		// TODO: was seeing if maybe gdi was nice enough to use this for drawing an nordinary button, but no.
