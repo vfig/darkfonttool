@@ -68,6 +68,13 @@ static const COLORREF	_ctable[] = {
 	0x002D79, 0x002364, 0x001950, 0x000F3B, 0x0000FF, 0x0000FF, 0xFF00FF, 0x000000
 };
 
+static int kFontSizes[] = {
+	8, 9, 10, 11, 12, 14, 16, 18, 20, 22,
+	24, 26, 28, 36, 48, 72,
+};
+static const int kDefaultFontSize = 24;
+
+// TODO: i think these can go
 #define FCTL_FG	ctlLast+2
 #define FCTL_BG	ctlLast+4
 #define FCTL_AA	ctlLast+5
@@ -90,6 +97,33 @@ void *gBitmapBits;
 int gWidth, gHeight;
 HBRUSH gForegroundColorBrush;
 HBRUSH gBackgroundColorBrush;
+
+
+enum {
+	idPanel = 1,
+
+	// First row, left to right:
+	idFontLabel,
+	idFontCombo,
+	idStyleLabel,
+	idStyleCombo,
+	idSizeLabel,
+	idSizeCombo,
+	idCodepageLabel,
+	idCodepageCombo,
+
+	// Second row, left to right:
+	idFgColorLabel,
+	idFgColorButton,
+	idBgColorLabel,
+	idBgColorButton,
+	idAntialiasCheckbox,
+	idSaveAsButton,
+
+	kControlCount
+};
+
+static HWND gControlHandles[kControlCount];
 
 LONG WINAPI MainWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
@@ -446,6 +480,7 @@ HANDLE fonttemplate()
 
 HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
 {
+#if 0
 	OPENFILENAME of;
 	CHOOSEFONT cf;
 	LOGFONT lf;
@@ -533,6 +568,42 @@ HFONT selectfont(HWND w, COLORREF *tc, COLORREF *bc, LPTSTR fn)
 		}
 	}
 	return CreateFontIndirect(&lf);
+#else
+
+	// TEMP: restore font selection in new ui. hardcode something for now.
+	LOGFONT lf;
+	lf.lfHeight = 36;
+	lf.lfWidth = 0;
+	lf.lfEscapement = 0;
+	lf.lfOrientation = 0;
+	lf.lfWeight = 400;
+	lf.lfItalic = 0;
+	lf.lfUnderline = 0;
+	lf.lfStrikeOut = 0;
+	lf.lfCharSet = 0;
+	lf.lfOutPrecision = 3;
+	lf.lfClipPrecision = 2;
+	lf.lfQuality = ANTIALIASED_QUALITY;
+	lf.lfPitchAndFamily = 34;
+	lstrcpy(lf.lfFaceName, TEXT("Carleton"));
+	lstrcpy(gFaceName, lf.lfFaceName);
+	gAntialiased = TRUE;
+	gForegroundColor = RGB(255,255,255);
+	gBackgroundColor = RGB(0,0,0);
+	*tc = gForegroundColor;
+	*bc = gBackgroundColor;
+	gReadFromFile = FALSE;
+	gPointSize = lf.lfHeight;
+	if (gForegroundColorBrush) {
+		DeleteObject(gForegroundColorBrush);
+	}
+	gForegroundColorBrush = CreateSolidBrush(gForegroundColor);
+	if (gBackgroundColorBrush) {
+		DeleteObject(gBackgroundColorBrush);
+	}
+	gBackgroundColorBrush = CreateSolidBrush(gBackgroundColor);
+	return CreateFontIndirect(&lf);
+#endif
 }
 
 void writebmp(HWND parent, HBITMAP bm, BITMAPINFOHEADER *bih, void *bmbits)
@@ -748,38 +819,79 @@ int dofont(HWND parent)
 	return 0;
 }
 
-enum {
-	idPanel = 1,
+void fillsizecombo(int id)
+{
+	HWND combo;
+	WCHAR text[10];
+	int i;
+	int count;
+	int index;
 
-	// First row, left to right:
-	idFontLabel,
-	idFontCombo,
-	idStyleLabel,
-	idStyleCombo,
-	idSizeLabel,
-	idSizeCombo,
-	idCodepageLabel,
-	idCodepageCombo,
+	combo = gControlHandles[id];
+	count = sizeof(kFontSizes)/sizeof(kFontSizes[0]);
+	for (i=0; i<count; ++i) {
+		wsprintf(text, TEXT("%d"), kFontSizes[i]);
+		index = SendMessage(combo, CB_ADDSTRING, 0, (LPARAM)text);
+		if (index!=CB_ERR) {
+			SendMessage(combo, CB_SETITEMDATA, index, (LPARAM)kFontSizes[i]);
+		}
+	}
+}
 
-	// Second row, left to right:
-	idFgColorLabel,
-	idFgColorButton,
-	idBgColorLabel,
-	idBgColorButton,
-	idAntialiasCheckbox,
-	idSaveAsButton,
-};
+int findcomboitembydata(int id, DWORD itemdata)
+{
+	HWND combo;
+	int i, count;
+	union {
+		int result;
+		DWORD data;
+	} both;
+
+	combo = gControlHandles[id];
+	count = SendMessage(combo, CB_GETCOUNT, 0, 0);
+	for (i=0; i<count; ++i) {
+		both.result = SendMessage(combo, CB_GETITEMDATA, i, 0);
+		if (both.result==CB_ERR) return -1;
+		if (both.data==itemdata) return i;
+	}
+	return -1;
+}
+
+int findcomboitembytext(int id, LPTSTR text)
+{
+	HWND combo;
+	int index;
+
+	combo = gControlHandles[id];
+	index = SendMessage(combo, CB_FINDSTRING, -1, (LPARAM)text);
+	if (index==CB_ERR)
+		return -1;
+	else
+		return index;
+}
+
+void selectcomboitem(int id, int index)
+{
+	HWND combo;
+
+	combo = gControlHandles[id];
+	SendMessage(combo, CB_SETCURSEL, index, 0);
+}
 
 HWND createpanel(int id, HWND parent, HINSTANCE inst)
 {
-	return CreateWindow(WC_STATIC, TEXT(""),
+	HWND handle;
+	handle = CreateWindow(WC_STATIC, TEXT(""),
 		SS_OWNERDRAW|WS_CHILD|WS_OVERLAPPED,
 		0, 0, 0, 0,
 		parent, (HMENU)id, inst, NULL);
+	gControlHandles[id] = handle;
+	return handle;
 }
 
 HWND createlabel(LPTSTR text, int id, HWND parent, HINSTANCE inst)
 {
+	HWND handle;
 	RECT rc;
 	HDC dc;
 
@@ -788,14 +900,17 @@ HWND createlabel(LPTSTR text, int id, HWND parent, HINSTANCE inst)
 	dc = GetDC(parent);
 	DrawText(dc, text, -1, &rc, DT_CALCRECT|DT_LEFT|DT_SINGLELINE);
 	ReleaseDC(parent, dc);
-	return CreateWindow(WC_STATIC, text,
+	handle = CreateWindow(WC_STATIC, text,
 		SS_SIMPLE|SS_NOTIFY|WS_CHILD|WS_OVERLAPPED,
 		rc.left, rc.top, RectWidth(rc), RectHeight(rc),
 		parent, (HMENU)id, inst, NULL);
+	gControlHandles[id] = handle;
+	return handle;
 }
 
 HWND createbutton(LPTSTR text, int id, HWND parent, HINSTANCE inst, DWORD extraStyle)
 {
+	HWND handle;
 	RECT rc;
 	HDC dc;
 	int paddingX, paddingY;
@@ -807,18 +922,20 @@ HWND createbutton(LPTSTR text, int id, HWND parent, HINSTANCE inst, DWORD extraS
 	paddingX = 12 * GetDeviceCaps(dc, LOGPIXELSX) / 96;
 	paddingY = 6 * GetDeviceCaps(dc, LOGPIXELSX) / 96;
 	ReleaseDC(parent, dc);
-	return CreateWindow(WC_BUTTON, text,
+	handle = CreateWindow(WC_BUTTON, text,
 		extraStyle|WS_CHILD|WS_TABSTOP|WS_OVERLAPPED,
 		rc.left, rc.top, RectWidth(rc)+paddingX, RectHeight(rc)+paddingY,
 		parent, (HMENU)id, inst, NULL);
+	gControlHandles[id] = handle;
+	return handle;
 }
 
 HWND createcheckbox(LPTSTR text, int id, HWND parent, HINSTANCE inst)
 {
+	HWND handle;
 	RECT rc;
 	HDC dc;
 	int boxWidth, boxHeight;
-
 
 	rc.left = rc.right = 0;
 	rc.top = rc.bottom = 0;
@@ -827,14 +944,17 @@ HWND createcheckbox(LPTSTR text, int id, HWND parent, HINSTANCE inst)
 	boxWidth = 20 * GetDeviceCaps(dc, LOGPIXELSX) / 96;
 	boxHeight = 12 * GetDeviceCaps(dc, LOGPIXELSY) / 96;
 	ReleaseDC(parent, dc);
-	return CreateWindow(WC_BUTTON, text,
+	handle = CreateWindow(WC_BUTTON, text,
 		BS_CHECKBOX|WS_CHILD|WS_TABSTOP|WS_OVERLAPPED,
 		rc.left, rc.top, RectWidth(rc)+boxWidth, max(RectHeight(rc), boxHeight),
 		parent, (HMENU)id, inst, NULL);
+	gControlHandles[id] = handle;
+	return handle;
 }
 
-HWND createcombo(LPTSTR text, int id, HWND parent, HINSTANCE inst, DWORD extraStyle)
+HWND createcombo(LPTSTR text, int dropdownHeight, int id, HWND parent, HINSTANCE inst, DWORD extraStyle)
 {
+	HWND handle;
 	RECT rc;
 	HDC dc;
 
@@ -843,10 +963,12 @@ HWND createcombo(LPTSTR text, int id, HWND parent, HINSTANCE inst, DWORD extraSt
 	dc = GetDC(parent);
 	DrawText(dc, text, -1, &rc, DT_CALCRECT|DT_LEFT|DT_SINGLELINE);
 	ReleaseDC(parent, dc);
-	return CreateWindow(WC_COMBOBOX, TEXT(""),
-		CBS_AUTOHSCROLL|CBS_DROPDOWN|CBS_HASSTRINGS|extraStyle|WS_CHILD|WS_TABSTOP|WS_OVERLAPPED,
-		rc.left, rc.top, RectWidth(rc), RectHeight(rc),
+	handle = CreateWindow(WC_COMBOBOX, TEXT(""),
+		CBS_AUTOHSCROLL|CBS_DROPDOWN|CBS_HASSTRINGS|extraStyle|WS_CHILD|WS_TABSTOP|WS_OVERLAPPED|WS_VSCROLL,
+		rc.left, rc.top, RectWidth(rc), RectHeight(rc)+dropdownHeight,
 		parent, (HMENU)id, inst, NULL);
+	gControlHandles[id] = handle;
+	return handle;
 }
 
 HWND createmainwindow(HINSTANCE inst)
@@ -873,7 +995,7 @@ HWND createmainwindow(HINSTANCE inst)
 		goto error;
 	wnd = CreateWindow(szAppName, szAppName, 
 			WS_OVERLAPPEDWINDOW | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
-			CW_USEDEFAULT, CW_USEDEFAULT, 640, 480, NULL, NULL, inst, NULL); 
+			CW_USEDEFAULT, CW_USEDEFAULT, 960, 720, NULL, NULL, inst, NULL);
 	if (!wnd)
 		goto error;
 	dc = GetDC(wnd);
@@ -893,7 +1015,7 @@ HWND createmainwindow(HINSTANCE inst)
 	child = createlabel(TEXT("&Font:"), idFontLabel, wnd, inst);
 	if (!child)
 		goto error;
-	child = createcombo(TEXT("A Very Very Very Longish Font Name mmm"), idFontCombo, wnd, inst, 0);
+	child = createcombo(TEXT("A Very Very Very Longish Font Name mmm"), 200, idFontCombo, wnd, inst, 0);
 	if (!child)
 		goto error;
 
@@ -901,7 +1023,7 @@ HWND createmainwindow(HINSTANCE inst)
 	child = createlabel(TEXT("St&yle:"), idStyleLabel, wnd, inst);
 	if (!child)
 		goto error;
-	child = createcombo(TEXT("Regularity mmm"), idStyleCombo, wnd, inst, 0);
+	child = createcombo(TEXT("Regularity mmm"), 200, idStyleCombo, wnd, inst, 0);
 	if (!child)
 		goto error;
 
@@ -909,15 +1031,18 @@ HWND createmainwindow(HINSTANCE inst)
 	child = createlabel(TEXT("&Size:"), idSizeLabel, wnd, inst);
 	if (!child)
 		goto error;
-	child = createcombo(TEXT("9999 mmm"), idSizeCombo, wnd, inst, 0);
+	child = createcombo(TEXT("9999 mmm"), 200, idSizeCombo, wnd, inst, 0);
 	if (!child)
 		goto error;
+	fillsizecombo(idSizeCombo);
+	selectcomboitem(idSizeCombo, findcomboitembydata(idSizeCombo, kDefaultFontSize));
+
 
 	// - Codepage label and combo
 	child = createlabel(TEXT("Code&page:"), idCodepageLabel, wnd, inst);
 	if (!child)
 		goto error;
-	child = createcombo(TEXT("12345 (Codepage Name) mmm"), idCodepageCombo, wnd, inst, 0);
+	child = createcombo(TEXT("12345 (Codepage Name) mmm"), 200, idCodepageCombo, wnd, inst, 0);
 	if (!child)
 		goto error;
 
@@ -982,14 +1107,14 @@ void layoutmainwindow(HWND wnd)
 
 	// First row
 	for (id = idFontLabel; id<=idCodepageCombo; ++id) {
-		child = GetDlgItem(wnd, id);
+		child = gControlHandles[id];
 		GetWindowRect(child, &rc);
 		maxH = max(maxH, RectHeight(rc));
 	}
 	cx = cy = margin;
 	maxY = cy;
 	for (id = idFontLabel; id<=idCodepageCombo; ++id) {
-		child = GetDlgItem(wnd, id);
+		child = gControlHandles[id];
 		GetWindowRect(child, &rc);
 		MoveWindow(child,
 			cx, cy+(maxH-RectHeight(rc))/2,
@@ -1001,7 +1126,7 @@ void layoutmainwindow(HWND wnd)
 
 	// Second row
 	for (id = idFgColorLabel; id<=idSaveAsButton; ++id) {
-		child = GetDlgItem(wnd, id);
+		child = gControlHandles[id];
 		GetWindowRect(child, &rc);
 		maxH = max(maxH, RectHeight(rc));
 	}
@@ -1009,7 +1134,7 @@ void layoutmainwindow(HWND wnd)
 	cy = maxY+margin;
 	maxY = cy;
 	for (id = idFgColorLabel; id<=idAntialiasCheckbox; ++id) {
-		child = GetDlgItem(wnd, id);
+		child = gControlHandles[id];
 		GetWindowRect(child, &rc);
 		MoveWindow(child,
 			cx, cy+(maxH-RectHeight(rc))/2,
@@ -1019,7 +1144,7 @@ void layoutmainwindow(HWND wnd)
 		maxY = max(maxY, cy+RectHeight(rc));
 	}
 	// Save button (right-justified)
-	child = GetDlgItem(wnd, idSaveAsButton);
+	child = gControlHandles[idSaveAsButton];
 	GetWindowRect(child, &rc);
 	MoveWindow(child,
 		RectWidth(clientRect)-RectWidth(rc)-margin, cy+(maxH-RectHeight(rc))/2,
@@ -1028,7 +1153,7 @@ void layoutmainwindow(HWND wnd)
 	maxY = max(maxY, cy+RectHeight(rc));
 
 	// Panel
-	child = GetDlgItem(wnd, idPanel);
+	child = gControlHandles[idPanel];
 	MoveWindow(child, 0, 0, RectWidth(clientRect), maxY+margin, TRUE);
 	ShowWindow(child, SW_SHOWNOACTIVATE);
 }
@@ -1043,7 +1168,7 @@ void drawcolorbutton(HWND wnd, DRAWITEMSTRUCT *ds) {
 	UINT frameState;
 	HBRUSH br;
 
-	btn = GetDlgItem(wnd, ds->itemID);
+	btn = gControlHandles[ds->CtlID];
 	state = SendMessage(btn, BM_GETSTATE, 0, 0);
 	frameState = DFCS_BUTTONPUSH|DFCS_ADJUSTRECT;
 	if (state&BST_PUSHED) frameState |= DFCS_PUSHED;
@@ -1151,12 +1276,13 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 			break;
 		case idFgColorButton:
 		case idBgColorButton:
-			xxxxx here: just handling WM_DRAWITEM isnt enough for an ownerdraw button to _react_ like a button... we dont seem to get push state. so what to do?
+			// TODO: just handling WM_DRAWITEM isnt enough for an ownerdraw button to _react_ like a button... we dont seem to get push state. so what to do?
 			 drawcolorbutton(wnd, (DRAWITEMSTRUCT *)lp);
 			break;
 		}
+#if 0
 	case WM_CTLCOLORBTN:
-		xxxxx here: was seeing if maybe gdi was nice enough to use this for drawing an nordinary button, but no.
+		// TODO: was seeing if maybe gdi was nice enough to use this for drawing an nordinary button, but no.
 		switch(GetDlgCtrlID((HWND)lp)) {
 		case idFgColorButton:
 		case idBgColorButton:
@@ -1166,6 +1292,7 @@ LONG WINAPI MainWndProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 			return (LONG)GetSysColorBrush(COLOR_3DFACE);
 		}
 		break;
+#endif
 	default:
 		return DefWindowProc(wnd, msg, wp, lp);
 	}
